@@ -47,6 +47,24 @@ def test_link(monkeypatch):
     assert index_mod.link("a b/x.pdf").endswith("?dir=/a%20b")
 
 
+def test_figures(tmp_path, monkeypatch):
+    from src import extract as extract_mod
+    png = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), False).tobytes("png")
+    logo = fitz.Pixmap(fitz.csGRAY, fitz.IRect(0, 0, 4, 4), False).tobytes("png")
+    doc = fitz.open()
+    for n in range(3):
+        page = doc.new_page()
+        page.insert_text((50, 50), f"Slide {n} text that is long enough")
+        page.insert_image(fitz.Rect(500, 780, 540, 820), stream=logo)  # same logo on every page
+        if n == 1:
+            page.insert_image(fitz.Rect(100, 100, 500, 500), stream=png)  # a real figure
+    doc.save(tmp_path / "s.pdf")
+    monkeypatch.setattr(extract_mod, "FIGURES_ENABLED", True)
+    monkeypatch.setattr(extract_mod, "ocr", lambda page, prompt=None: "A bar chart")
+    pages = extract(tmp_path / "s.pdf")
+    assert [("[Figure] A bar chart" in p["text"]) for p in pages] == [False, True, False]
+
+
 def test_folder():
     assert index_mod.folder("Physik/Folien/VL1.pdf") == "Physik"
     assert index_mod.folder("a.pdf") == ""

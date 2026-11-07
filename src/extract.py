@@ -6,12 +6,17 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import fitz  # PyMuPDF
-from src.config import OCR_ENABLED, OCR_MODEL, OLLAMA_URL, OCR_MIN_CHARS, log
+from src.config import OCR_ENABLED, OCR_MODEL, OLLAMA_URL, OCR_MIN_CHARS, FIGURES_ENABLED, FIGURE_MIN_AREA, log
 
 OCR_PROMPT = (
     "Read this scanned page and write down all of its text as plain text, including handwriting. "
     "Keep the original language. Write formulas inline, e.g. F = m*a or x^2. "
     "Do not add a document preamble, explanations or anything that is not on the page."
+)
+FIGURE_PROMPT = (
+    "Describe the diagrams, charts, photos or drawings on this slide or page in a few sentences: what they "
+    "show, their labels, axes and key values. Use the language of the page. Ignore the running text, "
+    "logos and decoration. If there is no real figure, answer only: none"
 )
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -29,6 +34,7 @@ def extract(path: Path) -> list[dict]:
         return [{"text": text, "page": 1}] if text else []
     pages = []
     with fitz.open(path) as doc:
+        template = template_images(doc) if FIGURES_ENABLED else set()
         for n, page in enumerate(doc, 1):
             text = page.get_text("text").strip()
             # Pages without a text layer (scans, handwriting) go through OCR. It raises on
@@ -37,6 +43,11 @@ def extract(path: Path) -> list[dict]:
                 text = ocr(page).strip()
                 if text:
                     log(f"OCR {path.name} p{n}: {len(text)} chars")
+            elif FIGURES_ENABLED and has_figure(page, template):
+                figure = ocr(page, FIGURE_PROMPT).strip()
+                if figure and figure.lower().strip(".") != "none":
+                    text += f"\n[Figure] {figure}"
+                    log(f"Figure {path.name} p{n}: {len(figure)} chars")
             if text:
                 pages.append({"text": text, "page": n})
     return pages
@@ -68,12 +79,28 @@ def pptx_slides(path: Path) -> list[dict]:
     return slides
 
 
-def ocr(page) -> str:
+def template_images(doc) -> set[int]:
+    # Images on more than two pages are slide template art (logos, backgrounds), not figures
+    seen = {}
+    for page in doc:
+        for xref in {img[0] for img in page.get_images(full=False)}:
+            seen[xref] = seen.get(xref, 0) + 1
+    return {x for x, count in seen.items() if count > 2}
+
+
+def has_figure(page, template: set[int]) -> bool:
+    # ponytail: raster images only; plots drawn as vector graphics are not detected
+    area = abs(page.rect)
+    return any(info["xref"] not in template and abs(fitz.Rect(info["bbox"]) & page.rect) >= FIGURE_MIN_AREA * area
+               for info in page.get_image_info(xrefs=True))
+
+
+def ocr(page, prompt: str = OCR_PROMPT) -> str:
     # 150 dpi is enough for the vision model and keeps requests small
     png = page.get_pixmap(dpi=150).tobytes("png")
     body = json.dumps({
         "model": OCR_MODEL,
-        "prompt": OCR_PROMPT,
+        "prompt": prompt,
         "images": [base64.b64encode(png).decode()],
         "stream": False,
         "options": {"temperature": 0, "num_predict": 2048, "repeat_penalty": 1.15},

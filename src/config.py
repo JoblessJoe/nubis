@@ -34,6 +34,10 @@ OCR_ENABLED = os.environ.get("OCR_ENABLED", "false").lower() == "true"
 OCR_MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 OCR_MIN_CHARS = int(os.environ.get("OCR_MIN_CHARS", "20"))
+# Figure descriptions: pages with text and a large image get a short description from the same
+# vision model, so diagrams become searchable. Slow (one model call per such page), so opt-in.
+FIGURES_ENABLED = os.environ.get("FIGURES_ENABLED", "false").lower() == "true"
+FIGURE_MIN_AREA = float(os.environ.get("FIGURE_MIN_AREA", "0.1"))  # share of the page; skips logos/icons
 
 # Rescans run only after file-change events (quiet for RESCAN_DEBOUNCE seconds),
 # plus a full safety rescan every RESCAN_INTERVAL seconds. Periodic tree walks wake NAS disks.

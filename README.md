@@ -42,6 +42,8 @@ docker compose exec ocr ollama pull qwen2.5vl:3b
 
 Pages with almost no text layer but an image are then sent to the vision model. This is slow on CPU.
 
+With `FIGURES_ENABLED=true`, PDF pages that have text and a large image (at least `FIGURE_MIN_AREA`, default 10% of the page) also get a short description of the figure, so charts and diagrams are searchable. Logos and template images that repeat on many pages are skipped, and so are plots drawn as vector graphics. Files indexed before you turn it on need `ingest_new_documents(force_reindex=True)`.
+
 ### Nextcloud
 
 Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/files`. The container runs as uid 33 (`www-data`), so it can read Nextcloud's data. Use `EXCLUDE_DIRS` for folders Claude must never see. Set `NEXTCLOUD_URL` and `NEXTCLOUD_DIR` to get a link to each hit's folder in Nextcloud Files.
