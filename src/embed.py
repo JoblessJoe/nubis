@@ -4,9 +4,6 @@ import torch
 from sentence_transformers import CrossEncoder, SentenceTransformer
 from src.config import log
 
-# Cap CPU threads: torch defaults to every core, and an all-core AVX-512 load
-# powered the server off once (2026-11-01). The GPU does the real work.
-torch.set_num_threads(int(os.getenv("TORCH_THREADS", "4")))
 
 MODEL = os.getenv("EMBEDDING_MODEL", "paraphrase-multilingual-mpnet-base-v2")
 BATCH_SIZE = int(os.getenv("EMBEDDING_BATCH_SIZE", "32"))

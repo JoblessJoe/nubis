@@ -4,8 +4,7 @@ FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
 
 WORKDIR /app
-# Low install parallelism keeps the build from pinning every core
-ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 UV_CONCURRENT_INSTALLS=2 UV_CONCURRENT_DOWNLOADS=4 UV_NO_CACHE=1 \
+ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH \
     HF_HOME=/opt/hf
@@ -14,7 +13,9 @@ ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 UV_CONCURRENT_INSTALLS=2 UV_CONCURRENT
 # then the locked deps without the lockfile's CUDA 13 stack (torch cu126 brings its own CUDA 12)
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
 COPY pyproject.toml uv.lock README.md ./
-RUN uv venv /opt/venv \
+# Cache mounts keep downloads (torch + CUDA ~3 GB, models) between builds
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv /opt/venv \
  && uv pip install --python /opt/venv/bin/python torch==2.11.0 --index-url ${TORCH_INDEX} \
  && uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
  && grep -vE '^(torch|nvidia-|triton|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
@@ -24,8 +25,10 @@ RUN uv venv /opt/venv \
 # Bake the embedding and rerank models into the image so startup never needs the network
 ARG EMBEDDING_MODEL=paraphrase-multilingual-mpnet-base-v2
 ARG RERANK_MODEL=cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
-RUN python -c "from sentence_transformers import CrossEncoder, SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}'); CrossEncoder('${RERANK_MODEL}')"
-ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
+RUN --mount=type=cache,target=/root/.cache/hf \
+    HF_HOME=/root/.cache/hf python -c "from sentence_transformers import CrossEncoder, SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}'); CrossEncoder('${RERANK_MODEL}')" \
+ && cp -r /root/.cache/hf /opt/hf
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 COPY src ./src
 RUN uv pip install --python /opt/venv/bin/python --no-deps .

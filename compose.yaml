@@ -15,7 +15,6 @@ services:
       OLLAMA_KEEP_ALIVE: 1m
     volumes:
       - ./state/ollama:/root/.ollama
-    cpus: "4"
 
   nubis:
     depends_on: [ocr]
@@ -40,8 +39,6 @@ services:
       - ./state:/state
     ports:
       - "127.0.0.1:${PORT:-8770}:8000"
-    # Hard CPU ceiling: an all-core load once tripped a server's power supply
-    cpus: "4"
     read_only: true
     tmpfs:
       - /tmp

@@ -26,6 +26,9 @@ You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a 
 3. Point your proxy or tunnel at `127.0.0.1:8770`.
 4. In Claude, add a custom connector with the URL `https://mcp.example.com/mcp` and log in with GitHub.
 
+Rebuilding locally? This skips compressing the ~5 GB image, which is most of the build time:
+`docker build --output type=image,name=ghcr.io/joblessjoe/nubis:latest,compression=uncompressed,force-compression=true,unpack=true .`
+
 The first scan indexes everything in the background; ask Claude for `get_ingest_status` to see progress.
 
 ### GPU
@@ -77,7 +80,6 @@ All settings are environment variables, see [`.env.example`](.env.example) and [
 | `RERANK_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Cross-encoder that re-orders search hits; empty disables it. Baked in like `EMBEDDING_MODEL` |
 | `RESCAN_DEBOUNCE` | `60` | Seconds of quiet after a file change before a rescan |
 | `RESCAN_INTERVAL` | `86400` | Full safety rescan interval in seconds |
-| `TORCH_THREADS` | `4` | CPU threads for embeddings |
 
 ## Local use (stdio)
 
