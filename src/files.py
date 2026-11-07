@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import fitz  # PyMuPDF
 from src.config import DOCS_DIR, EXCLUDE_DIRS, OCR_ENABLED
-from src.extract import docx_text, ocr, pptx_slides
+from src.extract import docx_text, ocr, pptx_slides, xlsx_sheets, odf_pages
 
 # Read-only file access below DOCS_DIR. Every path goes through safe_path().
 MAX_ENTRIES = 2000
@@ -135,6 +135,13 @@ def read_document(path: str, pages: str = "") -> str:
         return _cap(text) if text else "(no text)"
     if suffix == ".pptx":
         return _cap("\n\n".join(f"--- Slide {s['page']} ---\n{s['text']}" for s in pptx_slides(p)))
+    if suffix in (".xlsx", ".ods", ".odp", ".odt"):
+        found = xlsx_sheets(p) if suffix == ".xlsx" else odf_pages(p)
+        label = "Slide" if suffix == ".odp" else "Sheet" if suffix in (".xlsx", ".ods") else "Page"
+        return _cap("\n\n".join(f"--- {label} {s['page']} ---\n{s['text']}" for s in found)) or "(no text)"
+    if suffix == ".epub":
+        with fitz.open(p) as doc:
+            return _cap("\n\n".join(pg.get_text("text").strip() for pg in doc)) or "(no text)"
     if suffix in IMAGE_SUFFIXES:
         if not OCR_ENABLED:
             raise ValueError("OCR is disabled; use render_page to view the image")
@@ -143,7 +150,7 @@ def read_document(path: str, pages: str = "") -> str:
         return _cap(f"[OCR text of image, may contain errors; render_page shows the original]\n{text}")
     if suffix in TEXT_SUFFIXES:
         return _cap(p.read_text(encoding="utf-8", errors="replace"))
-    raise ValueError(f"Unsupported file type {suffix}: PDF, DOCX, PPTX, images and text files can be read")
+    raise ValueError(f"Unsupported file type {suffix}: PDF, Office, OpenDocument, EPUB, images and text files can be read")
 
 
 def render_page(path: str, page: int, dpi: int = 110) -> bytes:

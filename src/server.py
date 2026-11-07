@@ -9,8 +9,9 @@ from src import files, write
 from src.index import Index, DOC_SUFFIXES
 from src.config import (
     log, MCP_TRANSPORT, MCP_HOST, MCP_PORT, BASE_URL, DOCS_DIR,
-    GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, ALLOWED_GITHUB_USERS, RESCAN_INTERVAL, RESCAN_DEBOUNCE,
-    NEXTCLOUD_URL, WRITE_DIRS,
+    GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, ALLOWED_USERS, RESCAN_INTERVAL, RESCAN_DEBOUNCE,
+    NEXTCLOUD_URL, WRITE_DIRS, OIDC_CONFIG_URL, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET, OIDC_USER_CLAIM,
+    OIDC_VERIFY_ID_TOKEN,
 )
 
 
@@ -18,14 +19,26 @@ def _build_auth():
     # Remote mode must never run without auth: the index holds private documents
     if MCP_TRANSPORT == "stdio":
         return None
+    from src import auth
+    if OIDC_CONFIG_URL:
+        if not (OIDC_CLIENT_ID and OIDC_CLIENT_SECRET and BASE_URL):
+            raise RuntimeError("OIDC login needs OIDC_CLIENT_ID, OIDC_CLIENT_SECRET and BASE_URL")
+        return auth.oidc(
+            config_url=OIDC_CONFIG_URL,
+            client_id=OIDC_CLIENT_ID,
+            client_secret=OIDC_CLIENT_SECRET,
+            base_url=BASE_URL,
+            verify_id_token=OIDC_VERIFY_ID_TOKEN,
+            user_claim=OIDC_USER_CLAIM,
+            allowed_users=ALLOWED_USERS,
+        )
     if not (GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET and BASE_URL):
-        raise RuntimeError("HTTP mode needs GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET and BASE_URL")
-    from src.auth import AllowlistGitHubProvider
-    return AllowlistGitHubProvider(
+        raise RuntimeError("HTTP mode needs BASE_URL plus GITHUB_CLIENT_ID/SECRET or OIDC_CONFIG_URL/CLIENT_ID/SECRET")
+    return auth.github(
         client_id=GITHUB_CLIENT_ID,
         client_secret=GITHUB_CLIENT_SECRET,
         base_url=BASE_URL,
-        allowed_users=ALLOWED_GITHUB_USERS,
+        allowed_users=ALLOWED_USERS,
     )
 
 

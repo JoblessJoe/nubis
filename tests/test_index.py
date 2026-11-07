@@ -38,6 +38,35 @@ def test_extract_pptx_and_text(tmp_path):
     assert extract(tmp_path / "n.md") == [{"text": "# Notes", "page": 1}]
 
 
+def test_extract_xlsx_odf_csv(tmp_path):
+    x = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    with zipfile.ZipFile(tmp_path / "t.xlsx", "w") as z:
+        z.writestr("xl/sharedStrings.xml", f"<sst {x}><si><t>Name</t></si><si><r><t>Ada</t></r></si></sst>")
+        z.writestr("xl/worksheets/sheet1.xml", f'<worksheet {x}><sheetData><row><c t="s"><v>0</v></c>'
+                   f'<c><v>42</v></c></row><row><c t="s"><v>1</v></c><c t="inlineStr"><is><t>hi</t></is></c>'
+                   '</row></sheetData></worksheet>')
+    assert extract(tmp_path / "t.xlsx") == [{"text": "Name\t42\nAda\thi", "page": 1}]
+    ns = ('xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" '
+          'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" '
+          'xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"')
+    with zipfile.ZipFile(tmp_path / "s.odp", "w") as z:
+        z.writestr("content.xml", f"<office:document-content {ns}><office:body><office:presentation>"
+                   "<draw:page><text:p>One <text:span>slide</text:span></text:p></draw:page><draw:page/>"
+                   "<draw:page><text:h>Three</text:h></draw:page></office:presentation></office:body>"
+                   "</office:document-content>")
+    assert extract(tmp_path / "s.odp") == [{"text": "One slide", "page": 1}, {"text": "Three", "page": 3}]
+    (tmp_path / "d.csv").write_text("a,b\n1,2\n")
+    assert extract(tmp_path / "d.csv") == [{"text": "a,b\n1,2", "page": 1}]
+
+
+def test_extract_image_ocr(tmp_path, monkeypatch):
+    from src import extract as extract_mod
+    fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 8, 8), False).save(tmp_path / "board.png")
+    monkeypatch.setattr(extract_mod, "OCR_ENABLED", True)
+    monkeypatch.setattr(extract_mod, "ocr", lambda page, prompt=None: "Whiteboard notes")
+    assert extract(tmp_path / "board.png") == [{"text": "Whiteboard notes", "page": 1}]
+
+
 def test_link(monkeypatch):
     assert index_mod.link("a.pdf") == ""
     monkeypatch.setattr(index_mod, "NEXTCLOUD_URL", "https://cloud.example.com")

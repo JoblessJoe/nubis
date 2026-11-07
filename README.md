@@ -2,16 +2,16 @@
 
 Use the documents on your own server from Claude. Nubis is a remote MCP server that indexes a folder (for example your Nextcloud files) and gives Claude semantic search and read access to it, plus optional writing to folders you choose.
 
-- **Hybrid search** over PDF and DOCX: multilingual embeddings plus BM25 keywords (exact terms, codes, "Theorem 3.2"), runs locally (GPU optional)
+- **Hybrid search** over PDF, Office (DOCX, PPTX, XLSX), OpenDocument, EPUB, Markdown, CSV and LaTeX files, plus photos and scans when OCR is on: multilingual embeddings plus BM25 keywords (exact terms, codes, "Theorem 3.2"), runs locally (GPU optional)
 - **OCR for scans and handwriting** with a local vision model (Ollama, `qwen2.5vl`)
 - **Read and view files**: full text of PDF, DOCX, PPTX, text and code files; PDF pages and images as pictures, so Claude sees diagrams
 - **Stays in sync**: rescans on file changes, purges deleted files, skips unchanged files without reading them (NAS disks can sleep)
 - **Read-only mount**, no WebDAV or Nextcloud credentials needed
-- **Private by default**: GitHub OAuth with an allowlist, the server refuses to start in HTTP mode without it
+- **Private by default**: GitHub or any OpenID Connect login (Authentik, Keycloak, Authelia, Google ...) with an allowlist; the server refuses to start in HTTP mode without it
 
 ## Quick start (Docker Compose)
 
-You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a tunnel such as Cloudflare Tunnel), and a GitHub account.
+You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a tunnel such as Cloudflare Tunnel), and a GitHub account (or your own OpenID Connect provider, see below).
 
 1. Create a GitHub OAuth App (GitHub → Settings → Developer settings → OAuth Apps):
    - Homepage URL: `https://mcp.example.com`
@@ -19,7 +19,7 @@ You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a 
 2. Configure and start:
    ```sh
    git clone https://github.com/JoblessJoe/nubis && cd nubis
-   cp .env.example .env   # set DOCS_PATH, BASE_URL, GITHUB_*, ALLOWED_GITHUB_USERS
+   cp .env.example .env   # set DOCS_PATH, BASE_URL, GITHUB_*, ALLOWED_USERS
    docker compose up -d --build
    docker compose logs -f nubis
    ```
@@ -28,6 +28,8 @@ You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a 
 
 Rebuilding locally? This skips compressing the ~5 GB image, which is most of the build time:
 `docker build --output type=image,name=ghcr.io/joblessjoe/nubis:latest,compression=uncompressed,force-compression=true,unpack=true .`
+
+**OpenID Connect instead of GitHub:** create a confidential client with the redirect URI `https://mcp.example.com/auth/callback`, then set `OIDC_CONFIG_URL` (the provider's `.well-known/openid-configuration` URL), `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET`. `ALLOWED_USERS` then lists values of `OIDC_USER_CLAIM` (default `email`; unverified emails are rejected). Providers with opaque access tokens, such as Google, also need `OIDC_VERIFY_ID_TOKEN=true`.
 
 The first scan indexes everything in the background; ask Claude for `get_ingest_status` to see progress.
 

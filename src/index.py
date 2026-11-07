@@ -5,11 +5,15 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, NEXTCLOUD_URL, NEXTCLOUD_DIR, log
+from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, NEXTCLOUD_URL, NEXTCLOUD_DIR, OCR_ENABLED, log
 from src.embed import embed, rerank
 from src.extract import extract
 
-DOC_SUFFIXES = (".pdf", ".docx", ".pptx", ".md", ".txt")
+DOC_SUFFIXES = (".pdf", ".docx", ".pptx", ".xlsx", ".odt", ".odp", ".ods", ".epub",
+                ".md", ".txt", ".csv", ".tsv", ".tex")
+# Photos and scans of notes have no text layer, so they are only worth indexing with OCR
+if OCR_ENABLED:
+    DOC_SUFFIXES += (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp")
 
 # Folder names that describe material type, not the topic; skipped when picking a file's folder
 GENERIC_DIRS = {

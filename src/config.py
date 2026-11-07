@@ -14,11 +14,21 @@ MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.environ.get("MCP_PORT", "8000"))
 BASE_URL = os.environ.get("BASE_URL")  # public URL, e.g. https://mcp.example.com
 
-# GitHub OAuth. Only logins listed in ALLOWED_GITHUB_USERS may use the server.
+# Login: GitHub OAuth, or any OpenID Connect provider when OIDC_CONFIG_URL is set.
+# Only users listed in ALLOWED_USERS (GitHub logins, or values of OIDC_USER_CLAIM) may use the server.
 GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID")
 GITHUB_CLIENT_SECRET = os.environ.get("GITHUB_CLIENT_SECRET")
-ALLOWED_GITHUB_USERS = {
-    u.strip().lower() for u in os.environ.get("ALLOWED_GITHUB_USERS", "").split(",") if u.strip()
+# e.g. https://auth.example.com/application/o/nubis/.well-known/openid-configuration
+OIDC_CONFIG_URL = os.environ.get("OIDC_CONFIG_URL")
+OIDC_CLIENT_ID = os.environ.get("OIDC_CLIENT_ID")
+OIDC_CLIENT_SECRET = os.environ.get("OIDC_CLIENT_SECRET")
+OIDC_USER_CLAIM = os.environ.get("OIDC_USER_CLAIM", "email")
+# Providers with opaque (non-JWT) access tokens, e.g. Google, need the id_token checked instead
+OIDC_VERIFY_ID_TOKEN = os.environ.get("OIDC_VERIFY_ID_TOKEN", "false").lower() == "true"
+# ALLOWED_GITHUB_USERS is the old name and still read
+ALLOWED_USERS = {
+    u.strip().lower()
+    for u in os.environ.get("ALLOWED_USERS", os.environ.get("ALLOWED_GITHUB_USERS", "")).split(",") if u.strip()
 }
 
 # Comma-separated folders (relative to DOCS_DIR) that are never indexed, e.g. personal paperwork
