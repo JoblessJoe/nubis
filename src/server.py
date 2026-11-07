@@ -42,7 +42,13 @@ def _build_auth():
     )
 
 
-mcp = FastMCP("Nubis", auth=_build_auth())
+INSTRUCTIONS = """Nubis searches and reads the user's own documents. Paths are relative to the document root.
+Start with search_documents (pass folder to stay in one course or project), then read_document with a page
+range around a hit. Use render_page for formulas, diagrams, tables or handwriting. Use list_folder/find_files
+to browse. Rescans run on their own; check get_ingest_status before calling ingest_new_documents.
+If write_file returns a login link, show it to the user and retry after they grant access."""
+
+mcp = FastMCP("Nubis", instructions=INSTRUCTIONS, auth=_build_auth())
 index = Index()
 
 
