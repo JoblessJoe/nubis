@@ -42,6 +42,7 @@ def idx(tmp_path, monkeypatch):
     monkeypatch.setattr(index_mod, "EXCLUDE_DIRS", ["Private"])
     # Fake embedding: similar text -> similar vector is not needed, only the plumbing
     monkeypatch.setattr(index_mod, "embed", lambda texts: [[float("rag" in t.lower()), 1.0] for t in texts])
+    monkeypatch.setattr(index_mod, "rerank", lambda q, texts: [0.0] * len(texts))  # keep RRF order
     return index_mod.Index(), docs
 
 
@@ -78,3 +79,13 @@ def test_keyword_hits_and_dedupe(idx):
     hits = index.search("algebra", top_k=10).split("--- Result")[1:]
     assert len(hits) == len(set(hits))
     assert index.search("unknownword", top_k=3, folder="Nope") == "No documents found matching the query."
+
+
+def test_rerank_reorders(idx, monkeypatch):
+    index, docs = idx
+    write_pdf(docs / "Math" / "a.pdf", "Theorem 3.2 is stated here without proof.")
+    write_pdf(docs / "Math" / "b.pdf", "The kernel is a subspace, which proves the claim.")
+    index.ingest()
+    monkeypatch.setattr(index_mod, "rerank", lambda q, texts: [float("kernel" in t) for t in texts])
+    hits = index.search("Theorem 3.2", top_k=2)
+    assert hits.index("Math/b.pdf") < hits.index("Math/a.pdf")

@@ -65,6 +65,7 @@ All settings are environment variables, see [`.env.example`](.env.example) and [
 | Variable | Default | |
 |---|---|---|
 | `EMBEDDING_MODEL` | `paraphrase-multilingual-mpnet-base-v2` | Baked into the image at build time (build arg of the same name) |
+| `RERANK_MODEL` | `cross-encoder/mmarco-mMiniLMv2-L12-H384-v1` | Cross-encoder that re-orders search hits; empty disables it. Baked in like `EMBEDDING_MODEL` |
 | `RESCAN_DEBOUNCE` | `60` | Seconds of quiet after a file change before a rescan |
 | `RESCAN_INTERVAL` | `86400` | Full safety rescan interval in seconds |
 | `TORCH_THREADS` | `4` | CPU threads for embeddings |

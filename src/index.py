@@ -5,7 +5,7 @@ from pathlib import Path
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, log
-from src.embed import embed
+from src.embed import embed, rerank
 from src.extract import extract
 
 DOC_SUFFIXES = (".pdf", ".docx")
@@ -164,7 +164,7 @@ class Index:
     # --- Queries (blocking; the server runs them in a thread) ---
 
     def search(self, query: str, top_k: int = 5, folder: str | None = None) -> str:
-        """Vector and keyword (BM25) search, fused by reciprocal rank; one hit per parent passage."""
+        """Vector and keyword (BM25) search, fused by reciprocal rank, reranked; one hit per parent passage."""
         res = self.collection.query(query_embeddings=embed([query]), n_results=CANDIDATES,
                                     where={"folder": folder} if folder else None)
         vector_hits = [(m["path"], m["folder"], m["page"], doc)
@@ -176,7 +176,10 @@ class Index:
             hits.update(((hit[0], hit[3]), hit) for hit in ranked)
             for rank, key in enumerate(keys):
                 scores[key] = scores.get(key, 0) + 1 / (RRF_K + rank)
-        best = sorted(scores, key=scores.get, reverse=True)[:top_k]
+        # The cross-encoder reads query and passage together and re-orders the fused candidates
+        fused = sorted(scores, key=scores.get, reverse=True)[:CANDIDATES]
+        ce = dict(zip(fused, rerank(query, [hits[k][3] for k in fused])))
+        best = sorted(fused, key=ce.get, reverse=True)[:top_k]
         out = [f"--- Result {n} ---\nFile: {path} (page {page}, folder {fold})\n{text}\n"
                for n, (path, fold, page, text) in enumerate((hits[k] for k in best), 1)]
         return "\n".join(out) or "No documents found matching the query."

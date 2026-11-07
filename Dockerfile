@@ -21,9 +21,10 @@ RUN uv venv /opt/venv \
  && uv pip install --python /opt/venv/bin/python -r /tmp/req-cpu.txt \
  && rm -f /tmp/req*.txt
 
-# Bake the embedding model into the image so startup never needs the network
+# Bake the embedding and rerank models into the image so startup never needs the network
 ARG EMBEDDING_MODEL=paraphrase-multilingual-mpnet-base-v2
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}')"
+ARG RERANK_MODEL=cross-encoder/mmarco-mMiniLMv2-L12-H384-v1
+RUN python -c "from sentence_transformers import CrossEncoder, SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}'); CrossEncoder('${RERANK_MODEL}')"
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
 
 COPY src ./src
