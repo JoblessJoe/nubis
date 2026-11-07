@@ -38,6 +38,15 @@ def test_extract_pptx_and_text(tmp_path):
     assert extract(tmp_path / "n.md") == [{"text": "# Notes", "page": 1}]
 
 
+def test_link(monkeypatch):
+    assert index_mod.link("a.pdf") == ""
+    monkeypatch.setattr(index_mod, "NEXTCLOUD_URL", "https://cloud.example.com")
+    monkeypatch.setattr(index_mod, "NEXTCLOUD_DIR", "UNI")
+    assert index_mod.link("Physik/Übung 1.pdf") == "\nOpen: https://cloud.example.com/apps/files/files?dir=/UNI/Physik"
+    monkeypatch.setattr(index_mod, "NEXTCLOUD_DIR", "")
+    assert index_mod.link("a b/x.pdf").endswith("?dir=/a%20b")
+
+
 def test_folder():
     assert index_mod.folder("Physik/Folien/VL1.pdf") == "Physik"
     assert index_mod.folder("a.pdf") == ""

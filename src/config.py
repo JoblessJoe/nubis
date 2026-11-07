@@ -24,6 +24,11 @@ ALLOWED_GITHUB_USERS = {
 # Comma-separated folders (relative to DOCS_DIR) that are never indexed, e.g. personal paperwork
 EXCLUDE_DIRS = [d.strip().strip("/") for d in os.environ.get("EXCLUDE_DIRS", "").split(",") if d.strip()]
 
+# Nextcloud links in search hits: the server URL and where DOCS_DIR sits in the user's files (e.g. /UNI).
+# Nextcloud can't open a file by path, so the link opens the file's folder. Empty URL: no links.
+NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "").rstrip("/")
+NEXTCLOUD_DIR = os.environ.get("NEXTCLOUD_DIR", "/").strip("/")
+
 # OCR for pages without a text layer (scans, handwriting) via a vision model in Ollama
 OCR_ENABLED = os.environ.get("OCR_ENABLED", "false").lower() == "true"
 OCR_MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")

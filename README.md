@@ -44,7 +44,7 @@ Pages with almost no text layer but an image are then sent to the vision model. 
 
 ### Nextcloud
 
-Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/files`. The container runs as uid 33 (`www-data`), so it can read Nextcloud's data. Use `EXCLUDE_DIRS` for folders Claude must never see.
+Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/files`. The container runs as uid 33 (`www-data`), so it can read Nextcloud's data. Use `EXCLUDE_DIRS` for folders Claude must never see. Set `NEXTCLOUD_URL` and `NEXTCLOUD_DIR` to get a link to each hit's folder in Nextcloud Files.
 
 ## Tools
 

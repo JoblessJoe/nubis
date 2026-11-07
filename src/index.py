@@ -1,10 +1,11 @@
 import hashlib
 import sqlite3
 import threading
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 import chromadb
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, log
+from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, NEXTCLOUD_URL, NEXTCLOUD_DIR, log
 from src.embed import embed, rerank
 from src.extract import extract
 
@@ -32,6 +33,14 @@ def chunk(pages: list[dict]) -> list[tuple[str, str, int]]:
             for page in pages
             for parent in PARENT.split_text(page["text"])
             for child in CHILD.split_text(parent)]
+
+
+def link(rel: str) -> str:
+    """Nextcloud Files link to the folder holding the file, or "" when NEXTCLOUD_URL is unset."""
+    if not NEXTCLOUD_URL:
+        return ""
+    folder = PurePosixPath("/", NEXTCLOUD_DIR, rel).parent
+    return f"\nOpen: {NEXTCLOUD_URL}/apps/files/files?dir={quote(str(folder))}"
 
 
 def excluded(rel: str) -> bool:
@@ -180,7 +189,7 @@ class Index:
         fused = sorted(scores, key=scores.get, reverse=True)[:CANDIDATES]
         ce = dict(zip(fused, rerank(query, [hits[k][3] for k in fused])))
         best = sorted(fused, key=ce.get, reverse=True)[:top_k]
-        out = [f"--- Result {n} ---\nFile: {path} (page {page}, folder {fold})\n{text}\n"
+        out = [f"--- Result {n} ---\nFile: {path} (page {page}, folder {fold}){link(path)}\n{text}\n"
                for n, (path, fold, page, text) in enumerate((hits[k] for k in best), 1)]
         return "\n".join(out) or "No documents found matching the query."
 
