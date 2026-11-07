@@ -2,7 +2,7 @@
 
 Use the documents on your own server from Claude. Nubis is a remote MCP server that indexes a folder (for example your Nextcloud files) and gives Claude semantic search plus read-only access to it.
 
-- **Semantic search** over PDF and DOCX, multilingual embeddings, runs locally (GPU optional)
+- **Hybrid search** over PDF and DOCX: multilingual embeddings plus BM25 keywords (exact terms, codes, "Theorem 3.2"), runs locally (GPU optional)
 - **OCR for scans and handwriting** with a local vision model (Ollama, `qwen2.5vl`)
 - **Read and view files**: full text of PDF, DOCX, PPTX, text and code files; PDF pages and images as pictures, so Claude sees diagrams
 - **Stays in sync**: rescans on file changes, purges deleted files, skips unchanged files without reading them (NAS disks can sleep)

@@ -21,6 +21,9 @@ GENERIC_DIRS = {
 PARENT = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=0)
 CHILD = RecursiveCharacterTextSplitter(chunk_size=200, chunk_overlap=50)
 BATCH = 500
+# Hybrid search: candidates from each side, fused by reciprocal rank (RRF_K is the usual constant)
+CANDIDATES = 20
+RRF_K = 60
 
 
 def chunk(pages: list[dict]) -> list[tuple[str, str, int]]:
@@ -53,10 +56,13 @@ class Index:
             CREATE TABLE IF NOT EXISTS indexed_files (filepath TEXT PRIMARY KEY, file_hash TEXT,
                                                       indexed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS file_stats (filepath TEXT PRIMARY KEY, mtime REAL, size INTEGER);
+            -- Keyword index (BM25) next to the vectors: finds exact terms like "Theorem 3.2" or course codes
+            CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                child, id UNINDEXED, path UNINDEXED, folder UNINDEXED, page UNINDEXED, parent UNINDEXED);
         """)
         if self.collection.count() == 0:
             # Chroma was wiped (e.g. after corruption): forget the files so the next scan re-reads them
-            self.db.executescript("DELETE FROM indexed_files; DELETE FROM file_stats;")
+            self.db.executescript("DELETE FROM indexed_files; DELETE FROM file_stats; DELETE FROM chunks_fts;")
         # Background rescans and the ingest tool may overlap; only one scan at a time
         self.lock = threading.Lock()
         # Progress of the current/last scan, read by the get_ingest_status tool
@@ -107,7 +113,7 @@ class Index:
         result = "skipped"
         if force or not same.fetchone():
             chunks = chunk(extract(p))
-            self.collection.delete(where={"path": rel})
+            self._forget_chunks(rel)
             self.db.execute("DELETE FROM indexed_files WHERE filepath = ?", (rel,))
             if chunks:
                 self._store(rel, md5, chunks)
@@ -121,15 +127,23 @@ class Index:
     def _store(self, rel: str, md5: str, chunks: list[tuple[str, str, int]]):
         vectors = embed([c[0] for c in chunks])
         path_key = hashlib.md5(rel.encode()).hexdigest()[:8]
+        ids = [f"{md5}_{path_key}_{n}" for n in range(len(chunks))]
         meta = {"path": rel, "folder": folder(rel)}
         for i in range(0, len(chunks), BATCH):
             batch = chunks[i:i + BATCH]
             self.collection.upsert(
-                ids=[f"{md5}_{path_key}_{i + j}" for j in range(len(batch))],
+                ids=ids[i:i + BATCH],
                 embeddings=vectors[i:i + BATCH],
                 documents=[parent for _, parent, _ in batch],
                 metadatas=[{**meta, "page": page} for _, _, page in batch],
             )
+        self.db.executemany("INSERT INTO chunks_fts VALUES (?, ?, ?, ?, ?, ?)",
+                            [(child, id_, rel, meta["folder"], page, parent)
+                             for id_, (child, parent, page) in zip(ids, chunks)])
+
+    def _forget_chunks(self, rel: str):
+        self.collection.delete(where={"path": rel})
+        self.db.execute("DELETE FROM chunks_fts WHERE path = ?", (rel,))
 
     def _purge(self, present: set[str]):
         """Drop files that were deleted, moved or excluded since they were indexed."""
@@ -141,7 +155,7 @@ class Index:
             log(f"Not purging {len(missing)} missing files (looks like a mount problem)")
             gone -= missing
         for rel in gone:
-            self.collection.delete(where={"path": rel})
+            self._forget_chunks(rel)
             self.db.execute("DELETE FROM indexed_files WHERE filepath = ?", (rel,))
             self.db.execute("DELETE FROM file_stats WHERE filepath = ?", (rel,))
             log(f"Removed {rel} from the index")
@@ -150,11 +164,34 @@ class Index:
     # --- Queries (blocking; the server runs them in a thread) ---
 
     def search(self, query: str, top_k: int = 5, folder: str | None = None) -> str:
-        res = self.collection.query(query_embeddings=embed([query]), n_results=top_k,
+        """Vector and keyword (BM25) search, fused by reciprocal rank; one hit per parent passage."""
+        res = self.collection.query(query_embeddings=embed([query]), n_results=CANDIDATES,
                                     where={"folder": folder} if folder else None)
-        hits = [f"--- Result {n} ---\nFile: {m['path']} (page {m['page']}, folder {m['folder']})\n{doc}\n"
-                for n, (doc, m) in enumerate(zip(res["documents"][0], res["metadatas"][0]), 1)]
-        return "\n".join(hits) or "No documents found matching the query."
+        vector_hits = [(m["path"], m["folder"], m["page"], doc)
+                       for doc, m in zip(res["documents"][0], res["metadatas"][0])]
+        scores, hits = {}, {}
+        for ranked in (vector_hits, self._keyword_search(query, folder)):
+            # Children of one parent are the same passage; only its best rank in each list counts
+            keys = list(dict.fromkeys((hit[0], hit[3]) for hit in ranked))
+            hits.update(((hit[0], hit[3]), hit) for hit in ranked)
+            for rank, key in enumerate(keys):
+                scores[key] = scores.get(key, 0) + 1 / (RRF_K + rank)
+        best = sorted(scores, key=scores.get, reverse=True)[:top_k]
+        out = [f"--- Result {n} ---\nFile: {path} (page {page}, folder {fold})\n{text}\n"
+               for n, (path, fold, page, text) in enumerate((hits[k] for k in best), 1)]
+        return "\n".join(out) or "No documents found matching the query."
+
+    def _keyword_search(self, query: str, folder: str | None) -> list[tuple]:
+        # Quote every term so FTS5 syntax characters in the query (".", "-", ":") are plain text
+        terms = " OR ".join('"' + t.replace('"', '""') + '"' for t in query.split())
+        if not terms:
+            return []
+        sql = "SELECT path, folder, page, parent FROM chunks_fts WHERE chunks_fts MATCH ?"
+        args = [terms]
+        if folder:
+            sql += " AND folder = ?"
+            args.append(folder)
+        return self.db.execute(sql + " ORDER BY rank LIMIT ?", (*args, CANDIDATES)).fetchall()
 
     def list_documents(self, filter: str = "") -> str:
         # Matches the folder or any part of the path

@@ -63,3 +63,18 @@ def test_ingest_search_purge(idx):
 
     # Paths outside the root are refused
     assert index.ingest("../")["errors"] == 1
+
+
+def test_keyword_hits_and_dedupe(idx):
+    index, docs = idx
+    write_pdf(docs / "Math" / "a.pdf", "Some general notes about algebra. " * 40)
+    write_pdf(docs / "Math" / "b.pdf", "Proof of Theorem 3.2: the kernel is a subspace.")
+    index.ingest()
+
+    # The fake vectors can't tell the files apart; BM25 finds the exact term
+    hits = index.search("Theorem 3.2", top_k=2)
+    assert hits.index("Math/b.pdf") < hits.index("Math/a.pdf")
+    # a.pdf has many child chunks per parent passage, but each passage is returned once
+    hits = index.search("algebra", top_k=10).split("--- Result")[1:]
+    assert len(hits) == len(set(hits))
+    assert index.search("unknownword", top_k=3, folder="Nope") == "No documents found matching the query."
