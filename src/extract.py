@@ -1,5 +1,6 @@
 import base64
 import json
+import re
 import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
@@ -14,13 +15,17 @@ OCR_PROMPT = (
 )
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
 def extract(path: Path) -> list[dict]:
     """Text per page as [{"text", "page"}], pages without text left out."""
-    if path.suffix.lower() == ".docx":
-        text = docx_text(path)
-        # Word has no fixed pages, so the whole document is page 1
+    suffix = path.suffix.lower()
+    if suffix == ".pptx":
+        return pptx_slides(path)
+    if suffix in (".docx", ".md", ".txt"):
+        text = docx_text(path) if suffix == ".docx" else path.read_text(encoding="utf-8", errors="replace").strip()
+        # Word and text files have no fixed pages, so the whole document is page 1
         return [{"text": text, "page": 1}] if text else []
     pages = []
     with fitz.open(path) as doc:
@@ -47,6 +52,20 @@ def docx_text(path: Path) -> str:
                  for t in p.iter() if t.tag in (W + "t", W + "tab", W + "br")]
         paragraphs.append("".join(parts))
     return "\n".join(paragraphs).strip()
+
+
+def pptx_slides(path: Path) -> list[dict]:
+    # pptx is zipped XML like docx; a:p paragraphs per slide, the slide number is the page
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
+        slides = []
+        for n in sorted(names, key=lambda n: int(re.search(r"\d+", n)[0])):
+            root = ET.fromstring(z.read(n))
+            paras = ["".join(t.text or "" for t in para.iter(A + "t")) for para in root.iter(A + "p")]
+            text = "\n".join(x for x in paras if x)
+            if text:
+                slides.append({"text": text, "page": int(re.search(r"\d+", n)[0])})
+    return slides
 
 
 def ocr(page) -> str:

@@ -8,7 +8,7 @@ from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, log
 from src.embed import embed, rerank
 from src.extract import extract
 
-DOC_SUFFIXES = (".pdf", ".docx")
+DOC_SUFFIXES = (".pdf", ".docx", ".pptx", ".md", ".txt")
 
 # Folder names that describe material type, not the topic; skipped when picking a file's folder
 GENERIC_DIRS = {

@@ -27,6 +27,17 @@ def test_extract_docx(tmp_path):
     assert extract(tmp_path / "notes.docx") == [{"text": "Erster\tAbsatz\nZelle", "page": 1}]
 
 
+def test_extract_pptx_and_text(tmp_path):
+    a = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"'
+    with zipfile.ZipFile(tmp_path / "talk.pptx", "w") as z:
+        for n, text in ((10, "Ten"), (2, "Two"), (3, "")):
+            body = f"<a:p><a:r><a:t>{text}</a:t></a:r></a:p>" if text else ""
+            z.writestr(f"ppt/slides/slide{n}.xml", f"<p:sld {a}>{body}</p:sld>".replace("p:sld", "sld"))
+    assert extract(tmp_path / "talk.pptx") == [{"text": "Two", "page": 2}, {"text": "Ten", "page": 10}]
+    (tmp_path / "n.md").write_text("# Notes\n")
+    assert extract(tmp_path / "n.md") == [{"text": "# Notes", "page": 1}]
+
+
 def test_folder():
     assert index_mod.folder("Physik/Folien/VL1.pdf") == "Physik"
     assert index_mod.folder("a.pdf") == ""

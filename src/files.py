@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import fitz  # PyMuPDF
 from src.config import DOCS_DIR, EXCLUDE_DIRS, OCR_ENABLED
-from src.extract import docx_text, ocr
+from src.extract import docx_text, ocr, pptx_slides
 
 # Read-only file access below DOCS_DIR. Every path goes through safe_path().
 MAX_ENTRIES = 2000
@@ -17,7 +17,6 @@ TEXT_SUFFIXES = {".txt", ".md", ".csv", ".tsv", ".py", ".json", ".tex", ".java",
 # PyMuPDF opens these as one-page documents, so render_page and OCR work on them like on a PDF page
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp"}
 MAX_IMAGE_PX = 1600
-A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 
 
 def _root() -> Path:
@@ -118,18 +117,6 @@ def _cap(text: str) -> str:
     return text
 
 
-def _pptx_text(p: Path) -> str:
-    # pptx is zipped XML like docx; a:p paragraphs per slide, slides in numeric order
-    with zipfile.ZipFile(p) as z:
-        names = [n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)]
-        out = []
-        for n in sorted(names, key=lambda n: int(re.search(r"\d+", n)[0])):
-            root = ET.fromstring(z.read(n))
-            paras = ["".join(t.text or "" for t in para.iter(A + "t")) for para in root.iter(A + "p")]
-            out.append(f"--- Slide {re.search(r'\d+', n)[0]} ---\n" + "\n".join(x for x in paras if x))
-    return "\n\n".join(out)
-
-
 def read_document(path: str, pages: str = "") -> str:
     p = safe_path(path)
     if not p.is_file():
@@ -147,7 +134,7 @@ def read_document(path: str, pages: str = "") -> str:
         text = docx_text(p)
         return _cap(text) if text else "(no text)"
     if suffix == ".pptx":
-        return _cap(_pptx_text(p))
+        return _cap("\n\n".join(f"--- Slide {s['page']} ---\n{s['text']}" for s in pptx_slides(p)))
     if suffix in IMAGE_SUFFIXES:
         if not OCR_ENABLED:
             raise ValueError("OCR is disabled; use render_page to view the image")
