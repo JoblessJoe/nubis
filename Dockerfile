@@ -16,7 +16,7 @@ COPY pyproject.toml uv.lock README.md ./
 # Cache mounts keep downloads (torch + CUDA ~3 GB, models) between builds
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv /opt/venv \
- && uv pip install --python /opt/venv/bin/python torch==2.11.0 --index-url ${TORCH_INDEX} \
+ && uv pip install --python /opt/venv/bin/python torch==2.14.1 --index-url ${TORCH_INDEX} \
  && uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
  && grep -vE '^(torch|nvidia-|triton|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
  && uv pip install --python /opt/venv/bin/python -r /tmp/req-cpu.txt \
