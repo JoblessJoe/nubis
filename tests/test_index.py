@@ -1,0 +1,65 @@
+import zipfile
+import fitz
+import pytest
+from src import index as index_mod
+from src.extract import extract
+
+
+def write_pdf(path, *pages):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = fitz.open()
+    for text in pages:
+        doc.new_page().insert_textbox(fitz.Rect(50, 50, 550, 800), text)
+    doc.save(path)
+
+
+def test_extract_pdf(tmp_path):
+    write_pdf(tmp_path / "a.pdf", "first page", "second page")
+    assert extract(tmp_path / "a.pdf") == [{"text": "first page", "page": 1}, {"text": "second page", "page": 2}]
+
+
+def test_extract_docx(tmp_path):
+    w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+    xml = (f'<w:document {w}><w:body><w:p><w:r><w:t>Erster</w:t><w:tab/><w:t>Absatz</w:t></w:r></w:p>'
+           '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Zelle</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>')
+    with zipfile.ZipFile(tmp_path / "notes.docx", "w") as z:
+        z.writestr("word/document.xml", xml)
+    assert extract(tmp_path / "notes.docx") == [{"text": "Erster\tAbsatz\nZelle", "page": 1}]
+
+
+def test_folder():
+    assert index_mod.folder("Physik/Folien/VL1.pdf") == "Physik"
+    assert index_mod.folder("a.pdf") == ""
+
+
+@pytest.fixture
+def idx(tmp_path, monkeypatch):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    monkeypatch.setattr(index_mod, "DOCS_DIR", str(docs))
+    monkeypatch.setattr(index_mod, "CHROMA_DIR", str(tmp_path / "chroma"))
+    monkeypatch.setattr(index_mod, "METADATA_DIR", str(tmp_path / "meta"))
+    monkeypatch.setattr(index_mod, "EXCLUDE_DIRS", ["Private"])
+    # Fake embedding: similar text -> similar vector is not needed, only the plumbing
+    monkeypatch.setattr(index_mod, "embed", lambda texts: [[float("rag" in t.lower()), 1.0] for t in texts])
+    return index_mod.Index(), docs
+
+
+def test_ingest_search_purge(idx):
+    index, docs = idx
+    write_pdf(docs / "AI" / "Slides" / "rag.pdf", "RAG means retrieval augmented generation. " * 60)
+    write_pdf(docs / "Private" / "id.pdf", "secret")
+
+    assert index.ingest()["new"] == 1
+    assert index.ingest()["skipped"] == 1  # unchanged: skipped by mtime/size
+    assert index.list_documents() == "Indexed documents (1):\nAI/Slides/rag.pdf"
+    hit = index.search("rag", top_k=1, folder="AI")
+    assert "File: AI/Slides/rag.pdf (page 1, folder AI)" in hit and "retrieval augmented" in hit
+
+    (docs / "AI" / "Slides" / "rag.pdf").unlink()
+    index.ingest()
+    assert index.collection.count() == 0
+    assert index.list_documents() == "No documents found."
+
+    # Paths outside the root are refused
+    assert index.ingest("../")["errors"] == 1

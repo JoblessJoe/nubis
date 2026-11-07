@@ -1,0 +1,14 @@
+# NVIDIA GPU for embeddings and OCR. Needs the NVIDIA container toolkit.
+# GPU_ID is an index ("0") or a UUID from `nvidia-smi -L`. qwen2.5vl:3b fits in 6 GB.
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            device_ids: ["${GPU_ID:-0}"]
+            capabilities: [gpu]
+
+services:
+  ocr: *gpu
+  nubis: *gpu

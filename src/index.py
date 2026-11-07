@@ -1,0 +1,167 @@
+import hashlib
+import sqlite3
+import threading
+from pathlib import Path
+import chromadb
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, log
+from src.embed import embed
+from src.extract import extract
+
+DOC_SUFFIXES = (".pdf", ".docx")
+
+# Folder names that describe material type, not the topic; skipped when picking a file's folder
+GENERIC_DIRS = {
+    "folien", "slides", "übungen", "uebungen", "übung", "übungsblätter", "blätter", "lösungen",
+    "vorlesung", "vorlesungen", "skript", "skripte", "tutorium", "tutorien", "material",
+    "altklausuren", "klausuren", "_unsortiert", "unsortiert",
+}
+
+# Small chunks are embedded for precise matching; a hit returns its larger parent chunk as context
+PARENT = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=0)
+CHILD = RecursiveCharacterTextSplitter(chunk_size=200, chunk_overlap=50)
+BATCH = 500
+
+
+def chunk(pages: list[dict]) -> list[tuple[str, str, int]]:
+    """(child text, parent text, page) for every child chunk."""
+    return [(child, parent, page["page"])
+            for page in pages
+            for parent in PARENT.split_text(page["text"])
+            for child in CHILD.split_text(parent)]
+
+
+def excluded(rel: str) -> bool:
+    return any(rel == d or rel.startswith(d + "/") for d in EXCLUDE_DIRS)
+
+
+def folder(rel: str) -> str:
+    # Nearest parent folder that isn't a generic name like "Slides" or "Übungen"
+    dirs = Path(rel).parts[:-1]
+    return next((d for d in reversed(dirs) if d.lower() not in GENERIC_DIRS), dirs[-1] if dirs else "")
+
+
+class Index:
+    """Chroma holds the chunks; sqlite remembers which files are indexed and their mtime/size."""
+
+    def __init__(self):
+        self.root = Path(DOCS_DIR).resolve()
+        Path(METADATA_DIR).mkdir(parents=True, exist_ok=True)
+        self.collection = chromadb.PersistentClient(path=CHROMA_DIR).get_or_create_collection("documents")
+        self.db = sqlite3.connect(Path(METADATA_DIR) / "index.db", check_same_thread=False)
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS indexed_files (filepath TEXT PRIMARY KEY, file_hash TEXT,
+                                                      indexed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS file_stats (filepath TEXT PRIMARY KEY, mtime REAL, size INTEGER);
+        """)
+        if self.collection.count() == 0:
+            # Chroma was wiped (e.g. after corruption): forget the files so the next scan re-reads them
+            self.db.executescript("DELETE FROM indexed_files; DELETE FROM file_stats;")
+        # Background rescans and the ingest tool may overlap; only one scan at a time
+        self.lock = threading.Lock()
+        # Progress of the current/last scan, read by the get_ingest_status tool
+        self.status = {"running": False, "total": 0, "done": 0, "new": 0, "skipped": 0, "errors": 0}
+
+    # --- Scanning ---
+
+    def ingest(self, path: str = "", force: bool = False) -> dict:
+        with self.lock:
+            self.status.update(running=True, total=0, done=0, new=0, skipped=0, errors=0)
+            try:
+                self._scan(path, force)
+            finally:
+                self.status["running"] = False
+        log(f"Scan finished: {self.status}")
+        return dict(self.status)
+
+    def _scan(self, path: str, force: bool):
+        base = (self.root / path).resolve()
+        # Never index anything outside DOCS_DIR, even if a tool call asks for another path
+        if base != self.root and self.root not in base.parents:
+            log(f"Refusing to scan outside {self.root}: {base}")
+            self.status["errors"] += 1
+            return
+        # ~$ files are Word's lock files, not documents
+        files = {p.relative_to(self.root).as_posix(): p for p in base.rglob("*")
+                 if p.suffix.lower() in DOC_SUFFIXES and p.is_file() and not p.name.startswith("~$")}
+        files = {rel: p for rel, p in files.items() if not excluded(rel)}
+        if base == self.root:
+            self._purge(set(files))
+        self.status["total"] = len(files)
+        for rel, p in files.items():
+            try:
+                self.status[self._index_file(rel, p, force)] += 1
+            except Exception as e:
+                self.status["errors"] += 1
+                log(f"Error indexing {rel}: {e}")
+            self.status["done"] += 1
+
+    def _index_file(self, rel: str, p: Path, force: bool) -> str:
+        st = p.stat()
+        # Skip unchanged files by mtime/size without reading them (keeps NAS disks asleep)
+        known = self.db.execute("SELECT mtime, size FROM file_stats WHERE filepath = ?", (rel,)).fetchone()
+        if not force and known == (st.st_mtime, st.st_size):
+            return "skipped"
+        md5 = hashlib.md5(p.read_bytes()).hexdigest()
+        same = self.db.execute("SELECT 1 FROM indexed_files WHERE filepath = ? AND file_hash = ?", (rel, md5))
+        result = "skipped"
+        if force or not same.fetchone():
+            chunks = chunk(extract(p))
+            self.collection.delete(where={"path": rel})
+            self.db.execute("DELETE FROM indexed_files WHERE filepath = ?", (rel,))
+            if chunks:
+                self._store(rel, md5, chunks)
+                self.db.execute("INSERT INTO indexed_files (filepath, file_hash) VALUES (?, ?)", (rel, md5))
+                log(f"Indexed {rel} ({len(chunks)} chunks)")
+                result = "new"
+        self.db.execute("INSERT OR REPLACE INTO file_stats VALUES (?, ?, ?)", (rel, st.st_mtime, st.st_size))
+        self.db.commit()
+        return result
+
+    def _store(self, rel: str, md5: str, chunks: list[tuple[str, str, int]]):
+        vectors = embed([c[0] for c in chunks])
+        path_key = hashlib.md5(rel.encode()).hexdigest()[:8]
+        meta = {"path": rel, "folder": folder(rel)}
+        for i in range(0, len(chunks), BATCH):
+            batch = chunks[i:i + BATCH]
+            self.collection.upsert(
+                ids=[f"{md5}_{path_key}_{i + j}" for j in range(len(batch))],
+                embeddings=vectors[i:i + BATCH],
+                documents=[parent for _, parent, _ in batch],
+                metadatas=[{**meta, "page": page} for _, _, page in batch],
+            )
+
+    def _purge(self, present: set[str]):
+        """Drop files that were deleted, moved or excluded since they were indexed."""
+        known = {r for (r,) in self.db.execute("SELECT filepath FROM indexed_files UNION SELECT filepath FROM file_stats")}
+        gone = known - present
+        missing = {r for r in gone if not excluded(r)}
+        # Guard against a hiccup in the mount (empty/partial listing) wiping the index
+        if len(missing) > max(20, len(present) // 2):
+            log(f"Not purging {len(missing)} missing files (looks like a mount problem)")
+            gone -= missing
+        for rel in gone:
+            self.collection.delete(where={"path": rel})
+            self.db.execute("DELETE FROM indexed_files WHERE filepath = ?", (rel,))
+            self.db.execute("DELETE FROM file_stats WHERE filepath = ?", (rel,))
+            log(f"Removed {rel} from the index")
+        self.db.commit()
+
+    # --- Queries (blocking; the server runs them in a thread) ---
+
+    def search(self, query: str, top_k: int = 5, folder: str | None = None) -> str:
+        res = self.collection.query(query_embeddings=embed([query]), n_results=top_k,
+                                    where={"folder": folder} if folder else None)
+        hits = [f"--- Result {n} ---\nFile: {m['path']} (page {m['page']}, folder {m['folder']})\n{doc}\n"
+                for n, (doc, m) in enumerate(zip(res["documents"][0], res["metadatas"][0]), 1)]
+        return "\n".join(hits) or "No documents found matching the query."
+
+    def list_documents(self, filter: str = "") -> str:
+        # Matches the folder or any part of the path
+        docs = [r for (r,) in self.db.execute("SELECT filepath FROM indexed_files ORDER BY filepath")
+                if filter.lower() in r.lower()]
+        return f"Indexed documents ({len(docs)}):\n" + "\n".join(docs) if docs else "No documents found."
+
+    def stats(self) -> str:
+        files = self.db.execute("SELECT COUNT(*) FROM indexed_files").fetchone()[0]
+        return f"{self.collection.count()} chunks from {files} files indexed."

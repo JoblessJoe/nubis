@@ -1,0 +1,39 @@
+import os
+import sys
+from functools import partial
+from pathlib import Path
+
+DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
+DOCS_DIR = os.environ.get("DOCS_DIR", str(DATA_DIR / "docs"))
+CHROMA_DIR = os.environ.get("CHROMA_DIR", str(DATA_DIR / "chroma_db"))
+METADATA_DIR = os.environ.get("METADATA_DIR", str(DATA_DIR / "metadata"))
+
+# Remote (HTTP) mode. Without MCP_TRANSPORT=http the server keeps the local stdio behaviour.
+MCP_TRANSPORT = os.environ.get("MCP_TRANSPORT", "stdio")
+MCP_HOST = os.environ.get("MCP_HOST", "0.0.0.0")
+MCP_PORT = int(os.environ.get("MCP_PORT", "8000"))
+BASE_URL = os.environ.get("BASE_URL")  # public URL, e.g. https://mcp.example.com
+
+# GitHub OAuth. Only logins listed in ALLOWED_GITHUB_USERS may use the server.
+GITHUB_CLIENT_ID = os.environ.get("GITHUB_CLIENT_ID")
+GITHUB_CLIENT_SECRET = os.environ.get("GITHUB_CLIENT_SECRET")
+ALLOWED_GITHUB_USERS = {
+    u.strip().lower() for u in os.environ.get("ALLOWED_GITHUB_USERS", "").split(",") if u.strip()
+}
+
+# Comma-separated folders (relative to DOCS_DIR) that are never indexed, e.g. personal paperwork
+EXCLUDE_DIRS = [d.strip().strip("/") for d in os.environ.get("EXCLUDE_DIRS", "").split(",") if d.strip()]
+
+# OCR for pages without a text layer (scans, handwriting) via a vision model in Ollama
+OCR_ENABLED = os.environ.get("OCR_ENABLED", "false").lower() == "true"
+OCR_MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+OCR_MIN_CHARS = int(os.environ.get("OCR_MIN_CHARS", "20"))
+
+# Rescans run only after file-change events (quiet for RESCAN_DEBOUNCE seconds),
+# plus a full safety rescan every RESCAN_INTERVAL seconds. Periodic tree walks wake NAS disks.
+RESCAN_INTERVAL = int(os.environ.get("RESCAN_INTERVAL", "86400"))
+RESCAN_DEBOUNCE = int(os.environ.get("RESCAN_DEBOUNCE", "60"))
+
+# stdout carries the MCP protocol in stdio mode, so logs go to stderr
+log = partial(print, file=sys.stderr, flush=True)

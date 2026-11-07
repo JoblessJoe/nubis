@@ -1,0 +1,97 @@
+# Nubis
+
+Use the documents on your own server from Claude. Nubis is a remote MCP server that indexes a folder (for example your Nextcloud files) and gives Claude semantic search plus read-only access to it.
+
+- **Semantic search** over PDF and DOCX, multilingual embeddings, runs locally (GPU optional)
+- **OCR for scans and handwriting** with a local vision model (Ollama, `qwen2.5vl`)
+- **Read and view files**: full text of PDF, DOCX, PPTX, text and code files; PDF pages and images as pictures, so Claude sees diagrams
+- **Stays in sync**: rescans on file changes, purges deleted files, skips unchanged files without reading them (NAS disks can sleep)
+- **Read-only mount**, no WebDAV or Nextcloud credentials needed
+- **Private by default**: GitHub OAuth with an allowlist, the server refuses to start in HTTP mode without it
+
+## Quick start (Docker Compose)
+
+You need Docker, a public HTTPS URL that reaches the server (reverse proxy or a tunnel such as Cloudflare Tunnel), and a GitHub account.
+
+1. Create a GitHub OAuth App (GitHub → Settings → Developer settings → OAuth Apps):
+   - Homepage URL: `https://mcp.example.com`
+   - Callback URL: `https://mcp.example.com/auth/callback`
+2. Configure and start:
+   ```sh
+   git clone https://github.com/JoblessJoe/nubis && cd nubis
+   cp .env.example .env   # set DOCS_PATH, BASE_URL, GITHUB_*, ALLOWED_GITHUB_USERS
+   docker compose up -d --build
+   docker compose logs -f nubis
+   ```
+3. Point your proxy or tunnel at `127.0.0.1:8770`.
+4. In Claude, add a custom connector with the URL `https://mcp.example.com/mcp` and log in with GitHub.
+
+The first scan indexes everything in the background; ask Claude for `get_ingest_status` to see progress.
+
+### GPU
+
+With an NVIDIA GPU and the NVIDIA container toolkit, uncomment `COMPOSE_FILE` and `GPU_ID` in `.env`. Embeddings and OCR then run on the GPU. 6 GB of VRAM is enough for both.
+
+### OCR
+
+Set `OCR_ENABLED=true` and pull the model once:
+
+```sh
+docker compose exec ocr ollama pull qwen2.5vl:3b
+```
+
+Pages with almost no text layer but an image are then sent to the vision model. This is slow on CPU.
+
+### Nextcloud
+
+Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/files`. The container runs as uid 33 (`www-data`), so it can read Nextcloud's data. Use `EXCLUDE_DIRS` for folders Claude must never see.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `search_documents` | Semantic search, optionally within one folder |
+| `cross_topic_search` | One query across several folders |
+| `list_documents` | Indexed files, filtered by path |
+| `list_folder`, `find_files` | Browse the folder tree, find files by glob |
+| `read_document` | Full text of a file or a page range |
+| `render_page` | A PDF page or image as PNG |
+| `get_index_stats`, `get_ingest_status`, `ingest_new_documents` | Index size, scan progress, manual rescan |
+
+## Configuration
+
+All settings are environment variables, see [`.env.example`](.env.example) and [`src/config.py`](src/config.py). Useful extras:
+
+| Variable | Default | |
+|---|---|---|
+| `EMBEDDING_MODEL` | `paraphrase-multilingual-mpnet-base-v2` | Baked into the image at build time (build arg of the same name) |
+| `RESCAN_DEBOUNCE` | `60` | Seconds of quiet after a file change before a rescan |
+| `RESCAN_INTERVAL` | `86400` | Full safety rescan interval in seconds |
+| `TORCH_THREADS` | `4` | CPU threads for embeddings |
+
+## Local use (stdio)
+
+Without `MCP_TRANSPORT=http`, Nubis speaks MCP over stdio and needs no auth, e.g. for Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "nubis": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/nubis", "nubis"],
+      "env": { "DOCS_DIR": "/path/to/documents" }
+    }
+  }
+}
+```
+
+## Development
+
+```sh
+uv sync
+uv run pytest
+```
+
+## License
+
+[AGPL-3.0](LICENSE). If you want to use Nubis under different terms, commercial licenses are available on request: open an issue or contact the author.

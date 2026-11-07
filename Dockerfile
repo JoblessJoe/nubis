@@ -1,0 +1,35 @@
+# Nubis: HTTP transport + GitHub OAuth, CUDA embeddings (falls back to CPU)
+FROM python:3.13-slim
+
+COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
+
+WORKDIR /app
+# Low install parallelism keeps the build from pinning every core
+ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 UV_CONCURRENT_INSTALLS=2 UV_CONCURRENT_DOWNLOADS=4 UV_NO_CACHE=1 \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH=/opt/venv/bin:$PATH \
+    HF_HOME=/opt/hf
+
+# torch from the PyTorch index first (cu126 still ships sm_75 kernels for the GTX 1660),
+# then the locked deps without the lockfile's CUDA 13 stack (torch cu126 brings its own CUDA 12)
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
+COPY pyproject.toml uv.lock README.md ./
+RUN uv venv /opt/venv \
+ && uv pip install --python /opt/venv/bin/python torch==2.11.0 --index-url ${TORCH_INDEX} \
+ && uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
+ && grep -vE '^(torch|nvidia-|triton|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
+ && uv pip install --python /opt/venv/bin/python -r /tmp/req-cpu.txt \
+ && rm -f /tmp/req*.txt
+
+# Bake the embedding model into the image so startup never needs the network
+ARG EMBEDDING_MODEL=paraphrase-multilingual-mpnet-base-v2
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('${EMBEDDING_MODEL}')"
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4
+
+COPY src ./src
+RUN uv pip install --python /opt/venv/bin/python --no-deps .
+
+# Runs as www-data (33) so it can read Nextcloud's files (mounted read-only)
+USER 33:33
+EXPOSE 8000
+CMD ["nubis"]
