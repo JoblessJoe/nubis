@@ -87,8 +87,14 @@ def _dav(method: str, rel: str, body: bytes | None = None):
     token = base64.b64encode(f"{creds['user']}:{creds['password']}".encode()).decode()
     req = urllib.request.Request(url, data=body, method=method,
                                  headers={"Authorization": f"Basic {token}", "User-Agent": "Nubis"})
-    with urllib.request.urlopen(req, timeout=60):
-        pass
+    try:
+        with urllib.request.urlopen(req, timeout=60):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code == 401:  # app password revoked in Nextcloud: forget it so the user can reconnect
+            AUTH_FILE.unlink(missing_ok=True)
+            raise ValueError("Nextcloud access was revoked: call connect_nextcloud again") from None
+        raise
 
 
 def _upload(rel: str, body: bytes):

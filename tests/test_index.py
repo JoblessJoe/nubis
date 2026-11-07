@@ -127,3 +127,10 @@ def test_rerank_reorders(idx, monkeypatch):
     monkeypatch.setattr(index_mod, "rerank", lambda q, texts: [float("kernel" in t) for t in texts])
     hits = index.search("Theorem 3.2", top_k=2)
     assert hits.index("Math/b.pdf") < hits.index("Math/a.pdf")
+
+
+def test_symlink_out_of_root_not_indexed(idx, tmp_path):
+    index, docs = idx
+    write_pdf(tmp_path / "outside" / "secret.pdf", "outside the root")
+    (docs / "link.pdf").symlink_to(tmp_path / "outside" / "secret.pdf")
+    assert index.ingest()["new"] == 0

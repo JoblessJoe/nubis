@@ -97,8 +97,10 @@ class Index:
             self.status["errors"] += 1
             return
         # ~$ files are Word's lock files, not documents
+        # A symlink must not pull in a file from outside the root
         files = {p.relative_to(self.root).as_posix(): p for p in base.rglob("*")
-                 if p.suffix.lower() in DOC_SUFFIXES and p.is_file() and not p.name.startswith("~$")}
+                 if p.suffix.lower() in DOC_SUFFIXES and p.is_file() and not p.name.startswith("~$")
+                 and self.root in p.resolve().parents}
         files = {rel: p for rel, p in files.items() if not excluded(rel)}
         if base == self.root:
             self._purge(set(files))

@@ -157,6 +157,7 @@ def render_page(path: str, page: int, dpi: int = 110) -> bytes:
         pg = doc[page - 1]
         # Clamp dpi so a single call can't produce a huge image; photos/screenshots are capped by pixels
         zoom = max(36, min(dpi, 200)) / 72
-        if suffix in IMAGE_SUFFIXES:
-            zoom = MAX_IMAGE_PX / max(pg.rect.width, pg.rect.height)
+        # Huge pages (posters, plans) and photos are capped by pixels instead
+        if suffix in IMAGE_SUFFIXES or max(pg.rect.width, pg.rect.height) * zoom > MAX_IMAGE_PX * 2:
+            zoom = (MAX_IMAGE_PX if suffix in IMAGE_SUFFIXES else MAX_IMAGE_PX * 2) / max(pg.rect.width, pg.rect.height)
         return pg.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")

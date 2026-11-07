@@ -45,3 +45,16 @@ def test_docx(root):
     tmp, _ = root
     write.write_file("Projects/a.docx", "# Title\nText with <b> & ü")
     assert docx_text(tmp / "Projects/a.docx") == "Title\nText with <b> & ü"
+
+
+def test_revoked_password_forgets_login(tmp_path, monkeypatch):
+    import io, urllib.error
+    monkeypatch.setattr(write, "AUTH_FILE", tmp_path / "nc.json")
+    monkeypatch.setattr(write, "NEXTCLOUD_URL", "https://cloud.example.com")
+    (tmp_path / "nc.json").write_text('{"user": "u", "password": "p"}')
+    def deny(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {}, io.BytesIO())
+    monkeypatch.setattr(write.urllib.request, "urlopen", deny)
+    with pytest.raises(ValueError, match="revoked"):
+        write._dav("PUT", "Projects/a.md", b"x")
+    assert not write.connected()
