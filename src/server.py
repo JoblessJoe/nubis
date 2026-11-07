@@ -5,11 +5,12 @@ from fastmcp import FastMCP
 from fastmcp.utilities.types import Image
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
-from src import files
+from src import files, write
 from src.index import Index, DOC_SUFFIXES
 from src.config import (
     log, MCP_TRANSPORT, MCP_HOST, MCP_PORT, BASE_URL, DOCS_DIR,
     GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, ALLOWED_GITHUB_USERS, RESCAN_INTERVAL, RESCAN_DEBOUNCE,
+    NEXTCLOUD_URL, WRITE_DIRS,
 )
 
 
@@ -118,6 +119,42 @@ async def render_page(path: str, page: int, dpi: int = 110) -> Image:
 async def find_files(pattern: str, path: str = "") -> str:
     """Find files by glob, e.g. "*Sheet*" (any subfolder) or "**/*.pdf", below the root or path."""
     return await asyncio.to_thread(files.find_files, pattern, path)
+
+
+# --- Writing, only below WRITE_DIRS, uploaded through Nextcloud ---
+
+if WRITE_DIRS and NEXTCLOUD_URL:
+    @mcp.tool()
+    async def connect_nextcloud() -> str:
+        """
+        Connect Nubis to Nextcloud so it can save files. Returns a link: the user opens it and clicks
+        "Grant access". Only needed once (or after access was revoked in Nextcloud).
+        """
+        if write.connected():
+            return "Already connected to Nextcloud."
+        link = await asyncio.to_thread(write.connect)
+        return f"Ask the user to open this link and grant access (valid 20 minutes):\n{link}"
+
+    @mcp.tool()
+    async def write_file(path: str, content: str, overwrite: bool = False) -> str:
+        """
+        Save a .md, .txt, .tex or .docx file. Allowed only below the folders the user enabled for writing.
+        Missing folders are created. For .docx, content is plain text; lines starting with "#" become headings.
+
+        Args:
+            path: File path relative to the root
+            content: Full file content
+            overwrite: Replace an existing file (Nextcloud keeps the old version)
+        """
+        return await asyncio.to_thread(write.write_file, path, content, overwrite)
+
+    @mcp.tool()
+    async def edit_file(path: str, old: str, new: str) -> str:
+        """
+        Replace one exact text passage in a .md, .txt or .tex file (old must occur exactly once).
+        Read the file first with read_document.
+        """
+        return await asyncio.to_thread(write.edit_file, path, old, new)
 
 
 # --- Rescans ---

@@ -29,6 +29,10 @@ EXCLUDE_DIRS = [d.strip().strip("/") for d in os.environ.get("EXCLUDE_DIRS", "")
 NEXTCLOUD_URL = os.environ.get("NEXTCLOUD_URL", "").rstrip("/")
 NEXTCLOUD_DIR = os.environ.get("NEXTCLOUD_DIR", "/").strip("/")
 
+# Folders (relative to DOCS_DIR) agents may write to, comma-separated; "/" means everywhere.
+# Empty: no write tools. Writes go through Nextcloud WebDAV, so NEXTCLOUD_URL/NEXTCLOUD_DIR must be set.
+WRITE_DIRS = [d.strip().strip("/") for d in os.environ.get("WRITE_DIRS", "").split(",") if d.strip()]
+
 # OCR for pages without a text layer (scans, handwriting) via a vision model in Ollama
 OCR_ENABLED = os.environ.get("OCR_ENABLED", "false").lower() == "true"
 OCR_MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")

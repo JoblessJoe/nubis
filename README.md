@@ -48,6 +48,12 @@ With `FIGURES_ENABLED=true`, PDF pages that have text and a large image (at leas
 
 Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/files`. The container runs as uid 33 (`www-data`), so it can read Nextcloud's data. Use `EXCLUDE_DIRS` for folders Claude must never see. Set `NEXTCLOUD_URL` and `NEXTCLOUD_DIR` to get a link to each hit's folder in Nextcloud Files.
 
+### Writing files
+
+Set `WRITE_DIRS` (e.g. `Projects`) and `NEXTCLOUD_URL` to let agents save `.md`, `.txt`, `.tex` and `.docx` files. Nubis uploads through Nextcloud's WebDAV, so Nextcloud sees the file at once, keeps old versions and syncs it. The docs mount stays read-only.
+
+Setup happens in the chat: the agent calls `connect_nextcloud` and shows a link, you click "Grant access", and Nubis stores the app password in `state/nextcloud.json`. That password opens the whole account, so Nubis only writes below `WRITE_DIRS` (never in `EXCLUDE_DIRS`) and never deletes. Revoke it any time under Nextcloud Settings → Security. For a hard limit, connect a separate Nextcloud user that only has your project folders shared.
+
 ## Tools
 
 | Tool | What it does |
@@ -58,6 +64,7 @@ Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/fi
 | `list_folder`, `find_files` | Browse the folder tree, find files by glob |
 | `read_document` | Full text of a file or a page range |
 | `render_page` | A PDF page or image as PNG |
+| `connect_nextcloud`, `write_file`, `edit_file` | Save or edit files below `WRITE_DIRS` (only when enabled) |
 | `get_index_stats`, `get_ingest_status`, `ingest_new_documents` | Index size, scan progress, manual rescan |
 
 ## Configuration
