@@ -77,7 +77,7 @@ Unverified email addresses are rejected.
 <details>
 <summary><b>NVIDIA GPU</b></summary>
 
-With the NVIDIA container toolkit installed, uncomment `COMPOSE_FILE` and `GPU_ID` in `.env`. Embeddings and OCR then run on the GPU, and 6 GB of VRAM is enough for both.
+With the NVIDIA container toolkit installed, uncomment `COMPOSE_FILE` and `GPU_ID` in `.env`. Compose then uses the `:cuda` image (larger, with CUDA) instead of the CPU-only `:latest`. Embeddings and OCR run on the GPU, and 6 GB of VRAM is enough for both.
 </details>
 
 <details>
@@ -111,7 +111,21 @@ Setup happens in the chat: the agent calls `connect_nextcloud` and shows a link,
 <details>
 <summary><b>Local use without a server (stdio)</b></summary>
 
-Without `MCP_TRANSPORT=http`, Nubis speaks MCP over stdio and needs no auth, e.g. for Claude Desktop:
+Without `MCP_TRANSPORT=http`, Nubis speaks MCP over stdio and needs no auth, e.g. for Claude Desktop. With Docker:
+
+```json
+{
+  "mcpServers": {
+    "nubis": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-v", "/path/to/documents:/docs:ro", "-v", "nubis-state:/state",
+               "ghcr.io/joblessjoe/nubis:latest"]
+    }
+  }
+}
+```
+
+Or from a checkout with uv:
 
 ```json
 {
@@ -172,7 +186,7 @@ All settings are environment variables; see [`.env.example`](.env.example) for t
 | `RESCAN_DEBOUNCE` | `60` | Seconds of quiet after a file change before a rescan |
 | `RESCAN_INTERVAL` | `86400` | Full safety rescan interval in seconds |
 
-Rebuilding locally? This skips compressing the large image, which is most of the build time:
+Rebuilding locally? This skips compressing the image, which is most of the build time. Add `--build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126` and the name `nubis:cuda` for the GPU image:
 
 ```sh
 docker build --output type=image,name=ghcr.io/joblessjoe/nubis:latest,compression=uncompressed,force-compression=true,unpack=true .

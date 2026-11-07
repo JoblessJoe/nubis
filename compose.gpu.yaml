@@ -11,4 +11,10 @@ x-gpu: &gpu
 
 services:
   ocr: *gpu
-  nubis: *gpu
+  nubis:
+    <<: *gpu
+    image: ghcr.io/joblessjoe/nubis:cuda
+    build:
+      context: .
+      args:
+        TORCH_INDEX: https://download.pytorch.org/whl/cu126

@@ -1,4 +1,5 @@
-# Builds the Docker image and pushes it to ghcr.io/<owner>/nubis on version tags.
+# Builds the Docker images and pushes them to ghcr.io/<owner>/nubis on version tags:
+# CPU as :latest and :X.Y.Z, CUDA as :cuda and :X.Y.Z-cuda.
 name: image
 on:
   push:
@@ -12,6 +13,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { torch: "https://download.pytorch.org/whl/cpu", suffix: "", floating: latest }
+          - { torch: "https://download.pytorch.org/whl/cu126", suffix: "-cuda", floating: cuda }
     steps:
       # The image is ~13 GB (CUDA torch + baked-in model); the runner needs the room
       - uses: jlumbroso/free-disk-space@v1.3.1
@@ -28,12 +34,14 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository_owner }}/nubis
+          flavor: latest=false   # each variant sets its own floating tag
           tags: |
-            type=semver,pattern={{version}}
-            type=raw,value=latest
+            type=semver,pattern={{version}},suffix=${{ matrix.suffix }}
+            type=raw,value=${{ matrix.floating }}
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: true
+          build-args: TORCH_INDEX=${{ matrix.torch }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

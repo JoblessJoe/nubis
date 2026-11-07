@@ -1,0 +1,39 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JoblessJoe/nubis",
+  "title": "Nubis",
+  "description": "Search, read and OCR your own documents (Nextcloud or any folder), self-hosted",
+  "repository": {
+    "url": "https://github.com/JoblessJoe/nubis",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/joblessjoe/nubis:0.1.0",
+      "transport": { "type": "stdio" },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "-v",
+          "value": "{docs_path}:/docs:ro",
+          "variables": {
+            "docs_path": {
+              "description": "Folder with your documents (mounted read-only)",
+              "isRequired": true,
+              "format": "filepath"
+            }
+          }
+        },
+        { "type": "named", "name": "-v", "value": "nubis-state:/state" }
+      ],
+      "environmentVariables": [
+        {
+          "name": "EXCLUDE_DIRS",
+          "description": "Folders below the docs folder that are never indexed, comma-separated"
+        }
+      ]
+    }
+  ]
+}

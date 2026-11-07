@@ -1,4 +1,5 @@
-# Nubis: HTTP transport + GitHub OAuth, CUDA embeddings (falls back to CPU)
+# Nubis: CPU build by default (~7 GB). The :cuda image is built with
+#   --build-arg TORCH_INDEX=https://download.pytorch.org/whl/cu126 (falls back to CPU without a GPU)
 FROM python:3.13-slim
 
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
@@ -9,9 +10,9 @@ ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 \
     PATH=/opt/venv/bin:$PATH \
     HF_HOME=/opt/hf
 
-# torch from the PyTorch index first (cu126 still ships sm_75 kernels for the GTX 1660),
+# torch from the PyTorch index first (cu126 still ships sm_75 kernels for older GPUs like the GTX 1660),
 # then the locked deps without the lockfile's CUDA 13 stack (torch cu126 brings its own CUDA 12)
-ARG TORCH_INDEX=https://download.pytorch.org/whl/cu126
+ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
 COPY pyproject.toml uv.lock README.md ./
 # Cache mounts keep downloads (torch + CUDA ~3 GB, models) between builds
 RUN --mount=type=cache,target=/root/.cache/uv \
@@ -32,6 +33,14 @@ ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
 COPY src ./src
 RUN uv pip install --python /opt/venv/bin/python --no-deps .
+
+# MCP Registry ownership check: must match "name" in server.json
+LABEL io.modelcontextprotocol.server.name="io.github.JoblessJoe/nubis"
+
+# Defaults for a plain `docker run`: docs at /docs, index and logins in /state.
+# A new named volume on /state inherits the owner, so www-data can write to it.
+RUN mkdir -p /docs /state && chown 33:33 /state
+ENV DOCS_DIR=/docs DATA_DIR=/state HOME=/state FASTMCP_HOME=/state/fastmcp
 
 # Runs as www-data (33) so it can read Nextcloud's files (mounted read-only)
 USER 33:33
