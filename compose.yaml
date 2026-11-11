@@ -28,7 +28,6 @@ services:
       MCP_TRANSPORT: http
       MCP_PORT: "8000"
       DOCS_DIR: /docs
-      CHROMA_DIR: /state/chroma_db
       METADATA_DIR: /state/metadata
       FASTMCP_HOME: /state/fastmcp   # OAuth client registrations survive restarts
       HOME: /state

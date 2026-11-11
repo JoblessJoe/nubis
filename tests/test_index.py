@@ -104,7 +104,6 @@ def idx(tmp_path, monkeypatch):
     docs = tmp_path / "docs"
     docs.mkdir()
     monkeypatch.setattr(index_mod, "DOCS_DIR", str(docs))
-    monkeypatch.setattr(index_mod, "CHROMA_DIR", str(tmp_path / "chroma"))
     monkeypatch.setattr(index_mod, "METADATA_DIR", str(tmp_path / "meta"))
     monkeypatch.setattr(index_mod, "EXCLUDE_DIRS", ["Private"])
     # Fake embedding: similar text -> similar vector is not needed, only the plumbing
@@ -126,7 +125,7 @@ def test_ingest_search_purge(idx):
 
     (docs / "AI" / "Slides" / "rag.pdf").unlink()
     index.ingest()
-    assert index.collection.count() == 0
+    assert index.db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] == 0
     assert index.list_documents() == "No documents found."
 
     # Paths outside the root are refused

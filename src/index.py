@@ -3,9 +3,9 @@ import sqlite3
 import threading
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
-import chromadb
+import numpy as np
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from src.config import DOCS_DIR, CHROMA_DIR, METADATA_DIR, EXCLUDE_DIRS, NEXTCLOUD_URL, NEXTCLOUD_DIR, OCR_ENABLED, log
+from src.config import DOCS_DIR, METADATA_DIR, EXCLUDE_DIRS, NEXTCLOUD_URL, NEXTCLOUD_DIR, OCR_ENABLED, log
 from src.embed import embed, rerank
 from src.extract import extract
 
@@ -25,7 +25,6 @@ GENERIC_DIRS = {
 # Small chunks are embedded for precise matching; a hit returns its larger parent chunk as context
 PARENT = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=0)
 CHILD = RecursiveCharacterTextSplitter(chunk_size=200, chunk_overlap=50)
-BATCH = 500
 # Hybrid search: candidates from each side, fused by reciprocal rank (RRF_K is the usual constant)
 CANDIDATES = 20
 RRF_K = 60
@@ -58,24 +57,27 @@ def folder(rel: str) -> str:
 
 
 class Index:
-    """Chroma holds the chunks; sqlite remembers which files are indexed and their mtime/size."""
+    """sqlite holds files, chunks with their vectors, and the keyword index; vectors are searched in memory."""
 
     def __init__(self):
         self.root = Path(DOCS_DIR).resolve()
         Path(METADATA_DIR).mkdir(parents=True, exist_ok=True)
-        self.collection = chromadb.PersistentClient(path=CHROMA_DIR).get_or_create_collection("documents")
         self.db = sqlite3.connect(Path(METADATA_DIR) / "index.db", check_same_thread=False)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS indexed_files (filepath TEXT PRIMARY KEY, file_hash TEXT,
                                                       indexed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS file_stats (filepath TEXT PRIMARY KEY, mtime REAL, size INTEGER);
+            -- One row per child chunk; vec is the unit-length float32 embedding
+            CREATE TABLE IF NOT EXISTS chunks (id TEXT PRIMARY KEY, path TEXT, folder TEXT, page INTEGER,
+                                               parent TEXT, vec BLOB);
+            CREATE INDEX IF NOT EXISTS chunks_path ON chunks (path);
             -- Keyword index (BM25) next to the vectors: finds exact terms like "Theorem 3.2" or course codes
             CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
                 child, id UNINDEXED, path UNINDEXED, folder UNINDEXED, page UNINDEXED, parent UNINDEXED);
         """)
-        if self.collection.count() == 0:
-            # Chroma was wiped (e.g. after corruption): forget the files so the next scan re-reads them
-            self.db.executescript("DELETE FROM indexed_files; DELETE FROM file_stats; DELETE FROM chunks_fts;")
+        # Vectors as one matrix for brute-force search; rebuilt from sqlite on the next search after a write
+        # ponytail: full reload (~1 s per 100k chunks), switch to append-in-place if scans and searches overlap a lot
+        self._matrix = None
         # Background rescans and the ingest tool may overlap; only one scan at a time
         self.lock = threading.Lock()
         # Progress of the current/last scan, read by the get_ingest_status tool
@@ -141,25 +143,23 @@ class Index:
         return result
 
     def _store(self, rel: str, md5: str, chunks: list[tuple[str, str, int]]):
-        vectors = embed([c[0] for c in chunks])
+        vectors = np.asarray(embed([c[0] for c in chunks]), dtype=np.float32)
+        vectors /= np.linalg.norm(vectors, axis=1, keepdims=True) + 1e-12
         path_key = hashlib.md5(rel.encode()).hexdigest()[:8]
         ids = [f"{md5}_{path_key}_{n}" for n in range(len(chunks))]
-        meta = {"path": rel, "folder": folder(rel)}
-        for i in range(0, len(chunks), BATCH):
-            batch = chunks[i:i + BATCH]
-            self.collection.upsert(
-                ids=ids[i:i + BATCH],
-                embeddings=vectors[i:i + BATCH],
-                documents=[parent for _, parent, _ in batch],
-                metadatas=[{**meta, "page": page} for _, _, page in batch],
-            )
+        fold = folder(rel)
+        self.db.executemany("INSERT OR REPLACE INTO chunks VALUES (?, ?, ?, ?, ?, ?)",
+                            [(id_, rel, fold, page, parent, vec.tobytes())
+                             for id_, (_, parent, page), vec in zip(ids, chunks, vectors)])
         self.db.executemany("INSERT INTO chunks_fts VALUES (?, ?, ?, ?, ?, ?)",
-                            [(child, id_, rel, meta["folder"], page, parent)
+                            [(child, id_, rel, fold, page, parent)
                              for id_, (child, parent, page) in zip(ids, chunks)])
+        self._matrix = None
 
     def _forget_chunks(self, rel: str):
-        self.collection.delete(where={"path": rel})
-        self.db.execute("DELETE FROM chunks_fts WHERE path = ?", (rel,))
+        if self.db.execute("DELETE FROM chunks WHERE path = ?", (rel,)).rowcount:
+            self.db.execute("DELETE FROM chunks_fts WHERE path = ?", (rel,))
+            self._matrix = None
 
     def _purge(self, present: set[str]):
         """Drop files that were deleted, moved or excluded since they were indexed."""
@@ -181,10 +181,7 @@ class Index:
 
     def search(self, query: str, top_k: int = 5, folder: str | None = None) -> str:
         """Vector and keyword (BM25) search, fused by reciprocal rank, reranked; one hit per parent passage."""
-        res = self.collection.query(query_embeddings=embed([query]), n_results=CANDIDATES,
-                                    where={"folder": folder} if folder else None)
-        vector_hits = [(m["path"], m["folder"], m["page"], doc)
-                       for doc, m in zip(res["documents"][0], res["metadatas"][0])]
+        vector_hits = self._vector_search(query, folder)
         scores, hits = {}, {}
         for ranked in (vector_hits, self._keyword_search(query, folder)):
             # Children of one parent are the same passage; only its best rank in each list counts
@@ -199,6 +196,27 @@ class Index:
         out = [f"--- Result {n} ---\nFile: {path} (page {page}, folder {fold}){link(path)}\n{text}\n"
                for n, (path, fold, page, text) in enumerate((hits[k] for k in best), 1)]
         return "\n".join(out) or "No documents found matching the query."
+
+    def _vector_search(self, query: str, folder: str | None) -> list[tuple]:
+        matrix = self._matrix  # local ref: a scan may reset it meanwhile
+        if matrix is None:
+            rows = self.db.execute("SELECT rowid, folder, vec FROM chunks").fetchall()
+            matrix = self._matrix = (np.array([r[0] for r in rows], dtype=np.int64),
+                            np.array([r[1] for r in rows], dtype=object),
+                            np.frombuffer(b"".join(r[2] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+                            if rows else np.zeros((0, 0), np.float32))
+        rowids, folders, mat = matrix
+        if not len(rowids):
+            return []
+        q = np.asarray(embed([query])[0], dtype=np.float32)
+        scores = mat @ (q / (np.linalg.norm(q) + 1e-12))  # cosine: stored vectors are unit length
+        if folder:
+            scores = np.where(folders == folder, scores, -np.inf)
+        top = np.argsort(-scores)[:CANDIDATES]
+        top = [int(rowids[i]) for i in top if scores[i] > -np.inf]
+        found = {r[0]: r[1:] for r in self.db.execute(
+            f"SELECT rowid, path, folder, page, parent FROM chunks WHERE rowid IN ({','.join('?' * len(top))})", top)}
+        return [found[r] for r in top]
 
     def _keyword_search(self, query: str, folder: str | None) -> list[tuple]:
         # Quote every term so FTS5 syntax characters in the query (".", "-", ":") are plain text
@@ -220,4 +238,5 @@ class Index:
 
     def stats(self) -> str:
         files = self.db.execute("SELECT COUNT(*) FROM indexed_files").fetchone()[0]
-        return f"{self.collection.count()} chunks from {files} files indexed."
+        chunks = self.db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+        return f"{chunks} chunks from {files} files indexed."

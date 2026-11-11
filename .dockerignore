@@ -6,3 +6,5 @@ state
 tests
 **/__pycache__
 state-test
+state-backup-*
+Notes

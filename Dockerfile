@@ -13,12 +13,15 @@ ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 \
 # torch from the PyTorch index first (cu126 still ships sm_75 kernels for older GPUs like the GTX 1660),
 # then the locked deps without the lockfile's CUDA 13 stack (torch cu126 brings its own CUDA 12)
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cpu
-COPY pyproject.toml uv.lock README.md ./
+# torch gets its own layer before the lockfile is copied: a dependency change then rebuilds
+# and re-exports only the small layer below, not the ~3 GB torch + CUDA one.
 # Cache mounts keep downloads (torch + CUDA ~3 GB, models) between builds
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv /opt/venv \
- && uv pip install --python /opt/venv/bin/python torch==2.14.1 --index-url ${TORCH_INDEX} \
- && uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
+ && uv pip install --python /opt/venv/bin/python torch==2.14.1 --index-url ${TORCH_INDEX}
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
  && grep -vE '^(torch|nvidia-|triton|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
  && uv pip install --python /opt/venv/bin/python -r /tmp/req-cpu.txt \
  && rm -f /tmp/req*.txt
@@ -31,6 +34,7 @@ RUN --mount=type=cache,target=/root/.cache/hf \
  && cp -r /root/.cache/hf /opt/hf
 ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 
+COPY README.md ./
 COPY src ./src
 RUN uv pip install --python /opt/venv/bin/python --no-deps .
 

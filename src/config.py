@@ -5,7 +5,6 @@ from pathlib import Path
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "data"))
 DOCS_DIR = os.environ.get("DOCS_DIR", str(DATA_DIR / "docs"))
-CHROMA_DIR = os.environ.get("CHROMA_DIR", str(DATA_DIR / "chroma_db"))
 METADATA_DIR = os.environ.get("METADATA_DIR", str(DATA_DIR / "metadata"))
 
 # Remote (HTTP) mode. Without MCP_TRANSPORT=http the server keeps the local stdio behaviour.
