@@ -45,6 +45,8 @@ WRITE_DIRS = [d.strip().strip("/") for d in os.environ.get("WRITE_DIRS", "").spl
 # OCR for pages without a text layer (scans, handwriting) via a vision model in Ollama
 OCR_ENABLED = os.environ.get("OCR_ENABLED", "false").lower() == "true"
 OCR_MODEL = os.environ.get("OCR_MODEL", "qwen2.5vl:7b")
+# Longest side of a page or image sent to the OCR model, in pixels
+OCR_MAX_PX = int(os.environ.get("OCR_MAX_PX", "1600"))
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 OCR_MIN_CHARS = int(os.environ.get("OCR_MIN_CHARS", "20"))
 # Figure descriptions: pages with text and a large image get a short description from the same

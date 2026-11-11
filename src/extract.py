@@ -1,12 +1,13 @@
 import base64
 import json
 import re
+import urllib.error
 import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import fitz  # PyMuPDF
-from src.config import OCR_ENABLED, OCR_MODEL, OLLAMA_URL, OCR_MIN_CHARS, FIGURES_ENABLED, FIGURE_MIN_AREA, log
+from src.config import OCR_ENABLED, OCR_MAX_PX, OCR_MODEL, OLLAMA_URL, OCR_MIN_CHARS, FIGURES_ENABLED, FIGURE_MIN_AREA, log
 
 OCR_PROMPT = (
     "Read this scanned page and write down all of its text as plain text, including handwriting. "
@@ -157,8 +158,10 @@ def has_figure(page, template: set[int]) -> bool:
 
 
 def ocr(page, prompt: str = OCR_PROMPT) -> str:
-    # 150 dpi is enough for the vision model and keeps requests small
-    png = page.get_pixmap(dpi=150).tobytes("png")
+    # 150 dpi is enough for the vision model; the long side is capped so big photos and screenshots
+    # aren't upscaled into thousands of image tokens
+    zoom = min(150 / 72, OCR_MAX_PX / max(page.rect.width, page.rect.height))
+    png = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom)).tobytes("png")
     body = json.dumps({
         "model": OCR_MODEL,
         "prompt": prompt,
@@ -169,5 +172,11 @@ def ocr(page, prompt: str = OCR_PROMPT) -> str:
     req = urllib.request.Request(
         f"{OLLAMA_URL}/api/generate", data=body, headers={"Content-Type": "application/json"}
     )
-    with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.loads(resp.read())["response"]
+    try:
+        with urllib.request.urlopen(req, timeout=600) as resp:
+            return json.loads(resp.read())["response"]
+    except urllib.error.HTTPError as e:
+        # On pictures without text (plots, photos) the model can loop; Ollama aborts it. Not worth a retry.
+        if b"repeat limit" in e.read():
+            return ""
+        raise

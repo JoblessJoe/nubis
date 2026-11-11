@@ -162,3 +162,16 @@ def test_symlink_out_of_root_not_indexed(idx, tmp_path):
     write_pdf(tmp_path / "outside" / "secret.pdf", "outside the root")
     (docs / "link.pdf").symlink_to(tmp_path / "outside" / "secret.pdf")
     assert index.ingest()["new"] == 0
+
+
+def test_ocr_loop_counts_as_no_text(monkeypatch):
+    import io
+    import urllib.error
+    from src import extract as extract_mod
+
+    def looping(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 500, "", {}, io.BytesIO(b'{"error":"token repeat limit reached"}'))
+    monkeypatch.setattr(extract_mod.urllib.request, "urlopen", looping)
+    page = fitz.open()
+    page.new_page(width=4000, height=1000)
+    assert extract_mod.ocr(page[0]) == ""
