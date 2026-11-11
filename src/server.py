@@ -96,11 +96,12 @@ async def ingest_new_documents(path: str = "", force_reindex: bool = False) -> s
 
 @mcp.tool()
 async def get_ingest_status() -> str:
-    """Status of the current or last scan: running/finished, files processed and pending."""
+    """Status of the current or last scan: running/finished, files processed and pending, and which files failed."""
     s = index.status
     state = "running" if s["running"] else "finished"
     return (f"Scan {state}: {s['done']}/{s['total']} files processed, {s['total'] - s['done']} pending "
-            f"({s['new']} new, {s['skipped']} unchanged, {s['errors']} errors).")
+            f"({s['new']} new, {s['skipped']} unchanged, {s['errors']} errors)."
+            + "".join(f"\nFailed: {f}" for f in s["failed"][:50]))
 
 
 # --- Direct read-only file access below the document root ---

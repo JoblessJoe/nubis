@@ -79,19 +79,19 @@ class Index:
         # Background rescans and the ingest tool may overlap; only one scan at a time
         self.lock = threading.Lock()
         # Progress of the current/last scan, read by the get_ingest_status tool
-        self.status = {"running": False, "total": 0, "done": 0, "new": 0, "skipped": 0, "errors": 0}
+        self.status = {"running": False, "total": 0, "done": 0, "new": 0, "skipped": 0, "errors": 0, "failed": []}
 
     # --- Scanning ---
 
     def ingest(self, path: str = "", force: bool = False) -> dict:
         with self.lock:
-            self.status.update(running=True, total=0, done=0, new=0, skipped=0, errors=0)
+            self.status.update(running=True, total=0, done=0, new=0, skipped=0, errors=0, failed=[])
             try:
                 self._scan(path, force)
             finally:
                 self.status["running"] = False
         log(f"Scan finished: {self.status}")
-        return dict(self.status)
+        return {**self.status, "failed": list(self.status["failed"])}
 
     def _scan(self, path: str, force: bool):
         base = (self.root / path).resolve()
@@ -114,6 +114,7 @@ class Index:
                 self.status[self._index_file(rel, p, force)] += 1
             except Exception as e:
                 self.status["errors"] += 1
+                self.status["failed"].append(f"{rel}: {str(e)[:200]}")
                 log(f"Error indexing {rel}: {e}")
             self.status["done"] += 1
 
