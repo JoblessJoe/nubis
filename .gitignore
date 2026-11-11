@@ -6,3 +6,4 @@ data/
 state/
 .claude/
 state-test/
+state-backup-*/
