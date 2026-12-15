@@ -103,7 +103,7 @@ Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/fi
 <details>
 <summary><b>Letting agents write files</b></summary>
 
-Set `WRITE_DIRS` (e.g. `Projects`) and `NEXTCLOUD_URL` to let agents save `.md`, `.txt`, `.tex` and `.docx` files. Nubis uploads through Nextcloud's WebDAV, so Nextcloud sees the file at once, keeps old versions and syncs it. The docs mount stays read-only.
+Set `WRITE_DIRS` (e.g. `Projects`, or `/` for everything below `NEXTCLOUD_DIR`) and `NEXTCLOUD_URL` to let agents save `.md`, `.txt`, `.tex` and `.docx` files. Nubis uploads through Nextcloud's WebDAV, so Nextcloud sees the file at once, keeps old versions and syncs it. The tool descriptions tell agents to be careful: read before editing, prefer new file names over overwriting, and only delete files they created or you named. The docs mount stays read-only.
 
 Setup happens in the chat: the agent calls `connect_nextcloud` and shows a link, you click "Grant access", and Nubis stores the app password in `state/nextcloud.json`. That password opens the whole account, so Nubis only writes below `WRITE_DIRS` (never in `EXCLUDE_DIRS`) and only deletes files you could write (they go to the Nextcloud trash). Revoke it any time under Nextcloud Settings → Security. For a hard limit, connect a separate Nextcloud user that only has your project folders shared.
 </details>
@@ -152,7 +152,7 @@ Paths are always relative to the document root, e.g. `Physics/Lecture 3.pdf`.
 4. **Browse when search isn't the right tool:** `list_folder` for the tree, `find_files("*.pdf", "Physics")` for globs, `list_documents` for what's indexed.
 5. **Compare topics** across folders with `cross_topic_search(query, folders=[...])`.
 6. **Missing a new file?** Check `get_ingest_status`. Run `ingest_new_documents(path)` only if the file still isn't indexed after a minute; rescans run on their own.
-7. **Writing** (only if `write_file` exists): the first call may return a login link from `connect_nextcloud`. Show it to the user and retry after they grant access. Use `edit_file` for small changes; `delete_file` moves a file to the Nextcloud trash.
+7. **Writing** (only if `write_file` exists): the first call may return a login link from `connect_nextcloud`. Show it to the user and retry after they grant access. Be careful: these are real files. Read before editing, prefer a new name over `overwrite=True`, delete only files you created or the user named. Use `edit_file` for small changes; `delete_file` moves a file to the Nextcloud trash.
 
 ### Installing Nubis for a user
 
