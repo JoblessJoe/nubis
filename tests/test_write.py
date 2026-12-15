@@ -13,7 +13,9 @@ def root(tmp_path, monkeypatch):
 
     def fake_dav(method, rel, body=None):
         calls.append((method, rel))
-        if method == "MKCOL":
+        if method == "DELETE":
+            (tmp_path / rel).unlink()
+        elif method == "MKCOL":
             (tmp_path / rel).mkdir()
         else:
             (tmp_path / rel).write_bytes(body)
@@ -58,3 +60,13 @@ def test_revoked_password_forgets_login(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="revoked"):
         write._dav("PUT", "Projects/a.md", b"x")
     assert not write.connected()
+
+
+def test_delete(root):
+    tmp, calls = root
+    write.write_file("Projects/d.md", "x")
+    (tmp / "Projects/d.md").write_text("x")
+    write.delete_file("Projects/d.md")
+    assert calls[-1] == ("DELETE", "Projects/d.md")
+    with pytest.raises(ValueError):
+        write.delete_file("Projects/a.pdf")

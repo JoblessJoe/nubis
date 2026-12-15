@@ -153,3 +153,11 @@ def edit_file(path: str, old: str, new: str) -> str:
         raise ValueError(f"old text found {count} times; it must match exactly once")
     _upload(rel, text.replace(old, new).encode())
     return f"Edited {rel}."
+
+
+def delete_file(path: str) -> str:
+    rel = writable(path)
+    if not safe_path(rel).is_file():
+        raise ValueError(f"Not a file: {rel}")
+    _dav("DELETE", rel)  # lands in the Nextcloud trash, so it can be restored
+    return f"Deleted {rel} (restorable from the Nextcloud trash)."

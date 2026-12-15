@@ -46,7 +46,8 @@ INSTRUCTIONS = """Nubis searches and reads the user's own documents. Paths are r
 Start with search_documents (pass folder to stay in one course or project), then read_document with a page
 range around a hit. Use render_page for formulas, diagrams, tables or handwriting. Use list_folder/find_files
 to browse. Rescans run on their own; check get_ingest_status before calling ingest_new_documents.
-If write_file returns a login link, show it to the user and retry after they grant access."""
+If write_file returns a login link, show it to the user and retry after they grant access.
+Write with care: these are the user's real files. Never overwrite or delete a file you did not create in this task unless the user asked for that exact file. Read before you edit. Prefer a new file name over overwrite=True. Delete only clearly outdated files you wrote (for example old memory or plan versions), and say what you deleted."""
 
 mcp = FastMCP("Nubis", instructions=INSTRUCTIONS, auth=_build_auth())
 index = Index()
@@ -164,7 +165,7 @@ if WRITE_DIRS and NEXTCLOUD_URL:
         Args:
             path: File path relative to the root
             content: Full file content
-            overwrite: Replace an existing file (Nextcloud keeps the old version)
+            overwrite: Replace an existing file (Nextcloud keeps the old version). Only for files you wrote yourself or the user named
         """
         return await asyncio.to_thread(write.write_file, path, content, overwrite)
 
@@ -175,6 +176,11 @@ if WRITE_DIRS and NEXTCLOUD_URL:
         Read the file first with read_document.
         """
         return await asyncio.to_thread(write.edit_file, path, old, new)
+
+    @mcp.tool()
+    async def delete_file(path: str) -> str:
+        """Delete one .md, .txt, .tex or .docx file below the write folders. Goes to the Nextcloud trash. Be careful: only delete files you created or the user named, and tell the user which one."""
+        return await asyncio.to_thread(write.delete_file, path)
 
 
 # --- Rescans ---
