@@ -17,20 +17,24 @@ from src.files import safe_path
 # Agents write by uploading through Nextcloud WebDAV, so Nextcloud keeps versions and syncs the file.
 # The app password comes from Nextcloud's Login Flow v2 and is never returned by a tool.
 # It opens the whole account, so the WRITE_DIRS check below is the sandbox.
-WRITE_SUFFIXES = (".md", ".txt", ".tex", ".docx")
+TEXT_SUFFIXES = (".md", ".txt", ".tex", ".py", ".ipynb", ".json", ".csv", ".tsv", ".yaml", ".yml",
+                 ".toml", ".html", ".css", ".js", ".ts", ".sql", ".sh", ".bib", ".rst")
+WRITE_SUFFIXES = TEXT_SUFFIXES + (".docx",)
+BINARY_SUFFIXES = (".pdf", ".png", ".jpg", ".jpeg", ".xlsx", ".pptx", ".zip")  # only via upload_file
+MAX_UPLOAD = 20 * 1024 * 1024
 AUTH_FILE = Path(METADATA_DIR).parent / "nextcloud.json"
 LOGIN_TIMEOUT = 20 * 60  # Nextcloud drops the poll token after 20 min
 
 
-def writable(path: str) -> str:
-    """Path relative to the root, if it lies inside WRITE_DIRS and has a writable type."""
+def writable(path: str, suffixes: tuple | None = WRITE_SUFFIXES) -> str:
+    """Path relative to the root, if it lies inside WRITE_DIRS and has an allowed type (None: a folder)."""
     rel = posixpath.normpath(path.strip().strip("/"))
     if rel == "." or rel.split("/")[0] == "..":
         raise ValueError(f"Invalid path: {path}")
     if not any(d == "" or rel.startswith(d + "/") for d in WRITE_DIRS):
         raise ValueError(f"Writing is only allowed below: {', '.join(d + '/' for d in WRITE_DIRS)}")
-    if not rel.lower().endswith(WRITE_SUFFIXES):
-        raise ValueError(f"Only {', '.join(WRITE_SUFFIXES)} files can be written")
+    if suffixes and not rel.lower().endswith(suffixes):
+        raise ValueError(f"Only {', '.join(suffixes)} files can be written here")
     safe_path(rel)  # EXCLUDE_DIRS and symlinks out of the root
     return rel
 
@@ -97,12 +101,16 @@ def _dav(method: str, rel: str, body: bytes | None = None):
         raise
 
 
-def _upload(rel: str, body: bytes):
-    parts = rel.split("/")[:-1]
+def _mkdirs(rel: str):
+    parts = rel.split("/")
     for n in range(1, len(parts) + 1):
         folder = "/".join(parts[:n])
         if not safe_path(folder).is_dir():
             _dav("MKCOL", folder)
+
+
+def _upload(rel: str, body: bytes):
+    _mkdirs(posixpath.dirname(rel)) if "/" in rel else None
     _dav("PUT", rel, body)
 
 
@@ -142,7 +150,7 @@ def write_file(path: str, content: str, overwrite: bool = False) -> str:
 
 def edit_file(path: str, old: str, new: str) -> str:
     rel = writable(path)
-    if rel.lower().endswith(".docx"):
+    if not rel.lower().endswith(TEXT_SUFFIXES):
         raise ValueError("Word files can't be edited in place; write the whole file with overwrite=True")
     p = safe_path(rel)
     if not p.is_file():
@@ -161,3 +169,23 @@ def delete_file(path: str) -> str:
         raise ValueError(f"Not a file: {rel}")
     _dav("DELETE", rel)  # lands in the Nextcloud trash, so it can be restored
     return f"Deleted {rel} (restorable from the Nextcloud trash)."
+
+
+def upload_file(path: str, content_base64: str, overwrite: bool = False) -> str:
+    rel = writable(path, BINARY_SUFFIXES + TEXT_SUFFIXES)
+    if safe_path(rel).exists() and not overwrite:
+        raise ValueError(f"{rel} exists; pass overwrite=True (Nextcloud keeps the old version)")
+    try:
+        body = base64.b64decode(content_base64, validate=True)
+    except ValueError:
+        raise ValueError("content_base64 is not valid base64") from None
+    if len(body) > MAX_UPLOAD:
+        raise ValueError(f"File too large (max {MAX_UPLOAD // 2**20} MB)")
+    _upload(rel, body)
+    return f"Uploaded {rel} ({len(body)} bytes)."
+
+
+def make_folder(path: str) -> str:
+    rel = writable(path, None)
+    _mkdirs(rel)
+    return f"Folder {rel} is ready."

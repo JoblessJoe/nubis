@@ -70,3 +70,19 @@ def test_delete(root):
     assert calls[-1] == ("DELETE", "Projects/d.md")
     with pytest.raises(ValueError):
         write.delete_file("Projects/a.pdf")
+
+
+def test_upload_and_folder(root):
+    tmp, calls = root
+    write.write_file("Projects/b/x.py", "print(1)\n")
+    write.make_folder("Projects/b/c")
+    assert (tmp / "Projects/b/c").is_dir()
+    write.upload_file("Projects/b/c/f.pdf", "JVBERg==")
+    assert (tmp / "Projects/b/c/f.pdf").read_bytes() == b"%PDF"
+    for bad in ("Projects/e.exe", "Projects/secret/f.pdf"):
+        with pytest.raises(ValueError):
+            write.upload_file(bad, "JVBERg==")
+    with pytest.raises(ValueError, match="base64"):
+        write.upload_file("Projects/g.pdf", "not base64!")
+    with pytest.raises(ValueError):
+        write.edit_file("Projects/b/c/f.pdf", "a", "b")

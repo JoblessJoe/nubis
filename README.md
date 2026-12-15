@@ -103,7 +103,7 @@ Mount the user's files folder, e.g. `DOCS_PATH=/var/www/nextcloud/data/<user>/fi
 <details>
 <summary><b>Letting agents write files</b></summary>
 
-Set `WRITE_DIRS` (e.g. `Projects`, or `/` for everything below `NEXTCLOUD_DIR`) and `NEXTCLOUD_URL` to let agents save `.md`, `.txt`, `.tex` and `.docx` files. Nubis uploads through Nextcloud's WebDAV, so Nextcloud sees the file at once, keeps old versions and syncs it. The tool descriptions tell agents to be careful: read before editing, prefer new file names over overwriting, and only delete files they created or you named. The docs mount stays read-only.
+Set `WRITE_DIRS` (e.g. `Projects`, or `/` for everything below `NEXTCLOUD_DIR`) and `NEXTCLOUD_URL` to let agents save text and code files (`.md`, `.txt`, `.tex`, `.py`, `.json`, `.csv`, `.docx` and more). Binary files (`.pdf`, images, `.xlsx`, `.pptx`, `.zip`, max 20 MB) go through `upload_file` as base64, and `make_folder` creates folders. Nubis uploads through Nextcloud's WebDAV, so Nextcloud sees the file at once, keeps old versions and syncs it. The tool descriptions tell agents to be careful: read before editing, prefer new file names over overwriting, and only delete files they created or you named. The docs mount stays read-only.
 
 Setup happens in the chat: the agent calls `connect_nextcloud` and shows a link, you click "Grant access", and Nubis stores the app password in `state/nextcloud.json`. That password opens the whole account, so Nubis only writes below `WRITE_DIRS` (never in `EXCLUDE_DIRS`) and only deletes files you could write (they go to the Nextcloud trash). Revoke it any time under Nextcloud Settings → Security. For a hard limit, connect a separate Nextcloud user that only has your project folders shared.
 </details>
@@ -170,7 +170,7 @@ Paths are always relative to the document root, e.g. `Physics/Lecture 3.pdf`.
 | `render_page` | A PDF page or image as PNG |
 | `list_folder`, `find_files`, `list_documents` | Browse the tree, glob search, list indexed files |
 | `get_index_stats`, `get_ingest_status`, `ingest_new_documents` | Index size, scan progress, manual rescan |
-| `connect_nextcloud`, `write_file`, `edit_file`, `delete_file` | Save or edit files below `WRITE_DIRS` (only when enabled) |
+| `connect_nextcloud`, `write_file`, `upload_file`, `make_folder`, `edit_file`, `delete_file` | Save or edit files below `WRITE_DIRS` (only when enabled) |
 
 ## Configuration
 

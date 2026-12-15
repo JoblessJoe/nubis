@@ -159,7 +159,7 @@ if WRITE_DIRS and NEXTCLOUD_URL:
     @mcp.tool()
     async def write_file(path: str, content: str, overwrite: bool = False) -> str:
         """
-        Save a .md, .txt, .tex or .docx file. Allowed only below the folders the user enabled for writing.
+        Save a text file (.md, .txt, .tex, .py, .ipynb, .json, .csv, .yaml, .html, .sql, ... or .docx). Allowed only below the folders the user enabled for writing.
         Missing folders are created. For .docx, content is plain text; lines starting with "#" become headings.
 
         Args:
@@ -176,6 +176,19 @@ if WRITE_DIRS and NEXTCLOUD_URL:
         Read the file first with read_document.
         """
         return await asyncio.to_thread(write.edit_file, path, old, new)
+
+    @mcp.tool()
+    async def upload_file(path: str, content_base64: str, overwrite: bool = False) -> str:
+        """
+        Upload a binary file (.pdf, .png, .jpg, .xlsx, .pptx, .zip, or any text type) given as base64. Max 20 MB.
+        For text and code files (.py, .md, .json, ...) use write_file instead. Be careful with overwrite=True.
+        """
+        return await asyncio.to_thread(write.upload_file, path, content_base64, overwrite)
+
+    @mcp.tool()
+    async def make_folder(path: str) -> str:
+        """Create a folder (and missing parents) below the write folders. Does nothing if it exists."""
+        return await asyncio.to_thread(write.make_folder, path)
 
     @mcp.tool()
     async def delete_file(path: str) -> str:
