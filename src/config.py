@@ -61,3 +61,6 @@ RESCAN_DEBOUNCE = int(os.environ.get("RESCAN_DEBOUNCE", "60"))
 
 # stdout carries the MCP protocol in stdio mode, so logs go to stderr
 log = partial(print, file=sys.stderr, flush=True)
+
+if "" in WRITE_DIRS:
+    log("WARNING: WRITE_DIRS=/ lets agents edit and delete everything; prefer a dedicated folder, e.g. WRITE_DIRS=AI-outbox")
