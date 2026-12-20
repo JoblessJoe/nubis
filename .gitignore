@@ -7,3 +7,6 @@ state/
 .claude/
 state-test/
 state-backup-*/
+Notes/
+.env*
+!.env.example

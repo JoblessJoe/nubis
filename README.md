@@ -8,7 +8,7 @@
 
 Nubis is a remote [MCP](https://modelcontextprotocol.io) server. It indexes a folder on your server (for example your Nextcloud files) and lets Claude, or any MCP client, search, read and view it. It can also write to folders you choose.
 
-[Quick install](#quick-install) · [Features](#features) · [For AI agents](#for-ai-agents) · [Configuration](#configuration) · [License](#license)
+[Quick install](#quick-install) · [Features](#features) · [For AI agents](#for-ai-agents) · [Configuration](#configuration) · [Contributing](#contributing) · [License](#license)
 
 ![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)
 ![MCP](https://img.shields.io/badge/MCP-remote%20server-8A2BE2)
@@ -192,12 +192,17 @@ Rebuilding locally? This skips compressing the image, which is most of the build
 docker build --output type=image,name=ghcr.io/joblessjoe/nubis:latest,compression=uncompressed,force-compression=true,unpack=true .
 ```
 
-## Development
+## Contributing
+
+Issues and pull requests are welcome. For anything bigger than a small fix, open an issue first so we can agree on the approach.
 
 ```sh
 uv sync
-uv run pytest
+uv run pytest      # tests
+uv run ruff check  # lint
 ```
+
+Keep changes small and focused, add a test for new behaviour, and describe what you tested in the PR. Report security problems privately through GitHub's "Report a vulnerability" button, not in a public issue.
 
 ## License
 
