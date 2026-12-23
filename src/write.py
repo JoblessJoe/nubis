@@ -3,6 +3,7 @@ import io
 import json
 import os
 import posixpath
+import re
 import threading
 import time
 import urllib.error
@@ -10,7 +11,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from urllib.parse import quote, urlencode
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 from src.config import METADATA_DIR, NEXTCLOUD_DIR, NEXTCLOUD_URL, WRITE_DIRS, log
 from src.files import safe_path
 
@@ -139,6 +140,54 @@ def docx_bytes(text: str) -> bytes:
     return buf.getvalue()
 
 
+# Office files are zips of XML: (part regex, paragraph regex, text-node tag) per format
+OOXML = {
+    ".docx": (r"word/(document|header\d*|footer\d*)\.xml", r"<w:p[ >].*?</w:p>", "w:t"),
+    ".pptx": (r"ppt/slides/slide\d+\.xml", r"<a:p[ >].*?</a:p>", "a:t"),
+    ".xlsx": (r"xl/sharedStrings\.xml", r"<si>.*?</si>", "t"),  # cell text lives in shared strings
+}
+
+
+def ooxml_replace(data: bytes, suffix: str, old: str, new: str) -> bytes:
+    """Replace one passage in a .docx/.pptx/.xlsx, keeping styles, images and other parts.
+    Matches inside one paragraph (or cell), even across runs."""
+    part_re, para_re, tag = OOXML[suffix]
+    para, run = re.compile(para_re, re.S), re.compile(rf"<{tag}(?: [^>]*)?>([^<]*)</{tag}>")
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        parts = [(i, z.read(i.filename)) for i in z.infolist()]
+    hit = lambda n: re.fullmatch(part_re, n)
+    count = sum(unescape("".join(run.findall(p))).count(old)
+                for i, c in parts if hit(i.filename) for p in para.findall(c.decode("utf-8")))
+    if count != 1:
+        raise ValueError(f"old text found {count} times; it must match exactly once (within one paragraph or cell)")
+
+    def fix(m):
+        p = m.group(0)
+        ts = list(run.finditer(p))
+        texts = [unescape(t.group(1)) for t in ts]
+        i = "".join(texts).find(old)
+        if i < 0:
+            return p
+        j, pos, out, placed = i + len(old), 0, [], False
+        for tx in texts:
+            lo, hi = min(max(i - pos, 0), len(tx)), min(max(j - pos, 0), len(tx))
+            ins = new if not placed and i < pos + len(tx) else ""
+            placed = placed or i < pos + len(tx)
+            out.append(tx[:lo] + ins + tx[hi:])
+            pos += len(tx)
+        res, last = [], 0
+        for t, tx in zip(ts, out):
+            res.append(p[last:t.start()] + f'<{tag} xml:space="preserve">{escape(tx)}</{tag}>')
+            last = t.end()
+        return "".join(res) + p[last:]
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for info, c in parts:
+            z.writestr(info, para.sub(fix, c.decode("utf-8")).encode("utf-8") if hit(info.filename) else c)
+    return buf.getvalue()
+
+
 def write_file(path: str, content: str, overwrite: bool = False) -> str:
     rel = writable(path)
     if safe_path(rel).exists() and not overwrite:
@@ -150,11 +199,13 @@ def write_file(path: str, content: str, overwrite: bool = False) -> str:
 
 def edit_file(path: str, old: str, new: str) -> str:
     rel = writable(path)
-    if not rel.lower().endswith(TEXT_SUFFIXES):
-        raise ValueError("Word files can't be edited in place; write the whole file with overwrite=True")
     p = safe_path(rel)
     if not p.is_file():
         raise ValueError(f"Not a file: {rel}")
+    suffix = posixpath.splitext(rel.lower())[1]
+    if suffix in OOXML:
+        _upload(rel, ooxml_replace(p.read_bytes(), suffix, old, new))
+        return f"Edited {rel}."
     text = p.read_text(encoding="utf-8")
     count = text.count(old)
     if count != 1:

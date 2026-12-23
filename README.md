@@ -150,7 +150,7 @@ Paths are always relative to the document root, e.g. `Physics/Lecture 3.pdf`.
 4. **Browse when search isn't the right tool:** `list_folder` for the tree, `find_files("*.pdf", "Physics")` for globs, `list_documents` for what's indexed.
 5. **Compare topics** across folders with `cross_topic_search(query, folders=[...])`.
 6. **Missing a new file?** Check `get_ingest_status`. Run `ingest_new_documents(path)` only if the file still isn't indexed after a minute; rescans run on their own.
-7. **Writing** (only if `write_file` exists): the first call may return a login link from `connect_nextcloud`. Show it to the user and retry after they grant access. Be careful: these are real files. Read before editing, prefer a new name over `overwrite=True`, delete only files you created or the user named. Use `edit_file` for small changes; `delete_file` moves a file to the Nextcloud trash.
+7. **Writing** (only if `write_file` exists): the first call may return a login link from `connect_nextcloud`. Show it to the user and retry after they grant access. Be careful: these are real files. Read before editing, prefer a new name over `overwrite=True`, delete only files you created or the user named. Use `edit_file` for small changes (text files, `.docx`, `.pptx`, `.xlsx`); `delete_file` moves a file to the Nextcloud trash.
 
 ### How to install Nubis for a user
 

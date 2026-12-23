@@ -86,3 +86,40 @@ def test_upload_and_folder(root):
         write.upload_file("Projects/g.pdf", "not base64!")
     with pytest.raises(ValueError):
         write.edit_file("Projects/b/c/f.pdf", "a", "b")
+
+
+def test_docx_edit(tmp_path):
+    import io, zipfile
+    from src.write import docx_bytes, ooxml_replace
+    # split "Hello world" over two runs and add an extra part that must survive
+    raw = docx_bytes("Hello world\nsecond")
+    z = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as src, zipfile.ZipFile(z, "w") as out:
+        for n in src.namelist():
+            d = src.read(n)
+            if n == "word/document.xml":
+                d = d.replace(b"Hello world", b"Hel</w:t></w:r><w:r><w:t>lo world")
+            out.writestr(n, d)
+        out.writestr("word/media/x.png", b"img")
+    res = ooxml_replace(z.getvalue(), ".docx", "lo wor", "p & wor")
+    zf = zipfile.ZipFile(io.BytesIO(res))
+    assert zf.read("word/media/x.png") == b"img"
+    p = tmp_path / "t.docx"
+    p.write_bytes(res)
+    assert docx_text(p) == "Help & world\nsecond"
+    with pytest.raises(ValueError):
+        ooxml_replace(res, ".docx", "nope", "x")
+
+
+def test_xlsx_pptx_edit():
+    import io, zipfile
+    from src.write import ooxml_replace
+    def mk(name, xml):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            z.writestr(name, xml)
+        return b.getvalue()
+    x = ooxml_replace(mk("xl/sharedStrings.xml", "<sst><si><t>Cost</t></si></sst>"), ".xlsx", "Cost", "Price & tax")
+    assert b"<t xml:space=\"preserve\">Price &amp; tax</t>" in zipfile.ZipFile(io.BytesIO(x)).read("xl/sharedStrings.xml")
+    p = ooxml_replace(mk("ppt/slides/slide1.xml", "<a:p><a:r><a:t>Hi</a:t></a:r></a:p>"), ".pptx", "Hi", "Yo")
+    assert b">Yo<" in zipfile.ZipFile(io.BytesIO(p)).read("ppt/slides/slide1.xml")

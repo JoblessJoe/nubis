@@ -172,7 +172,7 @@ if WRITE_DIRS and NEXTCLOUD_URL:
     @mcp.tool()
     async def edit_file(path: str, old: str, new: str) -> str:
         """
-        Replace one exact text passage in a .md, .txt or .tex file (old must occur exactly once).
+        Replace one exact text passage in an existing text file, .docx, .pptx or .xlsx (old must occur exactly once; in Office files within one paragraph or cell, formatting and images are kept).
         Read the file first with read_document.
         """
         return await asyncio.to_thread(write.edit_file, path, old, new)
