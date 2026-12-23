@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.1 (2026-12-23)
+
+- `edit_file` now edits `.docx`, `.pptx` and `.xlsx` in place (formatting and images are kept)
+
 ## 0.1.0 (2026-12-20)
 
 First public release.

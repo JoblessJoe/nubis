@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "nubis"
-version = "0.1.0"
+version = "0.1.1"
 description = "Semantic search and read access to your self-hosted documents (e.g. Nextcloud) as an MCP server for Claude"
 readme = "README.md"
 license = "AGPL-3.0-only"
