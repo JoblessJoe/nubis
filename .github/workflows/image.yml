@@ -30,6 +30,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - run: echo "CACHE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nubis:buildcache${{ matrix.suffix }}" >> "$GITHUB_ENV"
       - id: meta
         uses: docker/metadata-action@v5
         with:
@@ -45,3 +46,6 @@ jobs:
           build-args: TORCH_INDEX=${{ matrix.torch }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Layer cache in ghcr: torch/CUDA and the models are only rebuilt when they change
+          cache-from: type=registry,ref=${{ env.CACHE }}
+          cache-to: type=registry,ref=${{ env.CACHE }},mode=max

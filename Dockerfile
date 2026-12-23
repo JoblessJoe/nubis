@@ -5,7 +5,7 @@ FROM python:3.13-slim
 COPY --from=ghcr.io/astral-sh/uv:0.9.5 /uv /usr/local/bin/uv
 
 WORKDIR /app
-ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 \
+ENV UV_LINK_MODE=copy UV_HTTP_TIMEOUT=600 UV_CONCURRENT_DOWNLOADS=12 UV_CONCURRENT_INSTALLS=12 \
     UV_PROJECT_ENVIRONMENT=/opt/venv \
     PATH=/opt/venv/bin:$PATH \
     HF_HOME=/opt/hf
